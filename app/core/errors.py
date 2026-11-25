@@ -1,16 +1,37 @@
 from fastapi import Request
 from fastapi.responses import JSONResponse
 
+# Error codes. Module 1 codes keep their original lowercase values for client
+# compatibility; Module 2 codes are UPPER_SNAKE_CASE.
+MISSING_AGENT_ID = "missing_agent_id"
+INVALID_JSON = "invalid_json"
+UPSTREAM_TIMEOUT = "upstream_timeout"
+UPSTREAM_UNREACHABLE = "upstream_unreachable"
+
+INVALID_AGENT_ID = "INVALID_AGENT_ID"
+PAYLOAD_TOO_LARGE = "PAYLOAD_TOO_LARGE"
+LOOP_CIRCUIT_BREAKER_TRIGGERED = "LOOP_CIRCUIT_BREAKER_TRIGGERED"
+DAILY_BUDGET_EXCEEDED = "DAILY_BUDGET_EXCEEDED"
+FINOPS_UNAVAILABLE = "FINOPS_UNAVAILABLE"
+
 
 class GatewayError(Exception):
     """Gateway-originated error, rendered in OpenAI's error envelope."""
 
-    def __init__(self, status_code: int, message: str, error_type: str, code: str | None = None):
+    def __init__(
+        self,
+        status_code: int,
+        message: str,
+        error_type: str,
+        code: str | None = None,
+        headers: dict[str, str] | None = None,
+    ):
         super().__init__(message)
         self.status_code = status_code
         self.message = message
         self.error_type = error_type
         self.code = code
+        self.headers = headers
 
 
 async def gateway_error_handler(_: Request, exc: GatewayError) -> JSONResponse:
@@ -24,4 +45,5 @@ async def gateway_error_handler(_: Request, exc: GatewayError) -> JSONResponse:
                 "code": exc.code,
             }
         },
+        headers=exc.headers,
     )

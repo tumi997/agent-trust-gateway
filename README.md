@@ -1,36 +1,39 @@
-# agent-trust-gateway
-Enterprise AI Agent Trust, Identity, and FinOps Gateway
-# AI Agent Trust & FinOps Gateway: Module 1 (Core Proxy Interceptor) v0.1
+# AI Agent Trust & FinOps Gateway (v0.2)
+
+Module 1: core proxy interceptor. Module 2: Redis FinOps controls + hardening.
 
 ## Run locally
 
 ```bash
+docker run -d --name gw-redis -p 6379:6379 redis:7     # or any local Redis
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-cp .env.example .env            # then set OPENAI_API_KEY
+cp .env.example .env                                    # set OPENAI_API_KEY
 uvicorn app.main:app --reload --port 8000
 ```
+
+The app refuses to start if Redis is unreachable (unless `REDIS_FAIL_OPEN=true`).
+
+## Request pipeline
+
+1. `X-Agent-ID` missing -> `401`; not matching `^[a-zA-Z0-9_-]{3,64}$` -> `400`
+2. Body over 5 MB -> `413`; invalid JSON -> `400`
+3. More than 5 identical `(agent, model, messages)` requests in 30 s -> `429 LOOP_CIRCUIT_BREAKER_TRIGGERED`
+4. Agent's UTC-day spend (`spend:{agent_id}:{YYYY-MM-DD}`) at or over budget -> `402 DAILY_BUDGET_EXCEEDED`
+5. Forward upstream; for non-streaming responses, price the usage and add it to the agent's spend
 
 ## Try it
 
 ```bash
-# 401: missing X-Agent-ID
-curl -i http://localhost:8000/v1/chat/completions \
-  -H "Content-Type: application/json" \
+curl -s localhost:8000/v1/chat/completions \
+  -H "Content-Type: application/json" -H "X-Agent-ID: support-bot-01" \
   -d '{"model":"gpt-4o-mini","messages":[{"role":"user","content":"hi"}]}'
 
-# 200: proxied to OpenAI
-curl -s http://localhost:8000/v1/chat/completions \
-  -H "Content-Type: application/json" \
-  -H "X-Agent-ID: support-bot-01" \
-  -d '{"model":"gpt-4o-mini","messages":[{"role":"user","content":"hi"}]}'
+redis-cli get "spend:support-bot-01:$(date -u +%F)"      # accumulated USD today
 ```
 
-Each proxied call prints one JSON log line to stdout:
+## Known limitations
 
-```json
-{"timestamp": "...", "level": "INFO", "logger": "gateway.proxy", "message": "llm_proxy_request", "event": "llm_proxy_request", "request_id": "...", "agent_id": "support-bot-01", "model": "gpt-4o-mini", "stream": false, "status_code": 200, "latency_ms": 812.4, "prompt_tokens": 9, "completion_tokens": 12, "total_tokens": 21}
-```
-
-Existing OpenAI SDK clients can point at the gateway with
-`base_url="http://localhost:8000/v1"` and `default_headers={"X-Agent-ID": "..."}`.
+- Streaming responses are not charged to the daily budget (usage is logged only if the client sets
+  `stream_options.include_usage`).
+- Budget is checked before and charged after the call, so concurrent in-flight requests can overshoot it slightly.

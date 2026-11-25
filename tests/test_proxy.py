@@ -1,259 +1,217 @@
-
 import os
 
+import fakeredis.aioredis
 import httpx
 import pytest
 import pytest_asyncio
 
-# Set configuration before importing the application.
+# Set before importing create_app: Settings requires OPENAI_API_KEY at startup.
 os.environ.setdefault("OPENAI_API_KEY", "test-openai-api-key")
 
 from app.core.config import get_settings
+from app.core.finops import get_redis, spend_key
 from app.main import create_app
 
 
 @pytest_asyncio.fixture
-async def gateway_client(monkeypatch):
-    """
-    Creates a real FastAPI application with a mocked OpenAI upstream.
-    No external network requests are made.
-    """
-
-    monkeypatch.setenv(
-        "OPENAI_API_KEY",
-        "test-openai-api-key"
-    )
-
+async def gateway():
+    """FastAPI + isolated fake Redis + mocked upstream; no live services/network."""
     get_settings.cache_clear()
-
+    settings = get_settings()
     app = create_app()
 
-    upstream_responses = []
+    redis = fakeredis.aioredis.FakeRedis(decode_responses=True)
     upstream_requests = []
+    upstream_actions = []
 
-    def mock_openai(request: httpx.Request):
+    def upstream_handler(request: httpx.Request) -> httpx.Response:
         upstream_requests.append(request)
+        if not upstream_actions:
+            return httpx.Response(
+                200,
+                json={"id": "chatcmpl-test", "choices": [], "model": "gpt-4o"},
+            )
+        action = upstream_actions.pop(0)
+        if isinstance(action, BaseException):
+            raise action
+        return action
 
-        if not upstream_responses:
-            raise AssertionError("Unexpected upstream request")
+    app.state.redis = redis
+    app.state.http_client = httpx.AsyncClient(
+        base_url=settings.openai_base_url.rstrip("/") + "/",
+        transport=httpx.MockTransport(upstream_handler),
+        timeout=10.0,
+    )
+    app.dependency_overrides[get_redis] = lambda: redis
 
-        response = upstream_responses.pop(0)
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(
+        transport=transport, base_url="http://testserver"
+    ) as client:
+        yield client, redis, upstream_actions, upstream_requests, settings
 
-        if isinstance(response, Exception):
-            raise response
-
-        return response
-
-    transport = httpx.MockTransport(mock_openai)
-
-    async with app.router.lifespan_context(app):
-
-        # Replace the production HTTP client with our mock.
-        await app.state.http_client.aclose()
-
-        app.state.http_client = httpx.AsyncClient(
-            base_url="https://api.openai.com/v1/",
-            transport=transport,
-            timeout=10.0,
-        )
-
-        test_transport = httpx.ASGITransport(app=app)
-
-        async with httpx.AsyncClient(
-            transport=test_transport,
-            base_url="http://testserver",
-        ) as client:
-
-            yield client, upstream_responses, upstream_requests
-
-        await app.state.http_client.aclose()
-
+    app.dependency_overrides.clear()
+    await app.state.http_client.aclose()
+    await redis.aclose()
     get_settings.cache_clear()
 
 
-@pytest.mark.asyncio
-async def test_missing_agent_id_returns_401(gateway_client):
-    """
-    Requests without X-Agent-ID must be rejected.
-    """
-
-    client, responses, requests = gateway_client
-
-    response = await client.post(
-        "/v1/chat/completions",
-        json={
-            "model": "gpt-4o",
-            "messages": [
-                {"role": "user", "content": "Hello"}
-            ],
-        },
-    )
-
-    assert response.status_code == 401
-
-    body = response.json()
-
-    assert body["error"]["type"] == "authentication_error"
-    assert body["error"]["code"] == "missing_agent_id"
-
-    # The gateway must reject before contacting OpenAI.
-    assert len(requests) == 0
-
-
-@pytest.mark.asyncio
-async def test_successful_openai_request_forwarding(gateway_client):
-    """
-    Valid requests must be forwarded and return the upstream response.
-    """
-
-    client, responses, requests = gateway_client
-
-    mocked_openai_response = {
-        "id": "chatcmpl-test123",
-        "object": "chat.completion",
+def valid_payload(message="Hello"):
+    return {
         "model": "gpt-4o",
-        "choices": [
-            {
-                "index": 0,
-                "message": {
-                    "role": "assistant",
-                    "content": "Hello from mocked OpenAI!"
-                },
-                "finish_reason": "stop",
-            }
-        ],
-        "usage": {
-            "prompt_tokens": 10,
-            "completion_tokens": 8,
-            "total_tokens": 18,
-        },
+        "messages": [{"role": "user", "content": message}],
     }
 
-    responses.append(
-        httpx.Response(
-            status_code=200,
-            json=mocked_openai_response,
-            headers={
-                "content-type": "application/json"
-            },
-        )
-    )
 
+def agent_headers(agent_id="agent-test-001"):
+    return {"X-Agent-ID": agent_id}
+
+
+@pytest.mark.asyncio
+async def test_missing_agent_id_returns_401(gateway):
+    client, _, _, upstream_requests, _ = gateway
+    response = await client.post(
+        "/v1/chat/completions", json=valid_payload()
+    )
+    assert response.status_code == 401
+    assert response.json()["error"]["code"] == "missing_agent_id"
+    assert upstream_requests == []
+
+
+@pytest.mark.asyncio
+async def test_valid_request_is_forwarded_and_upstream_response_returned(gateway):
+    client, _, actions, upstream_requests, _ = gateway
+    expected = {
+        "id": "chatcmpl-mocked",
+        "object": "chat.completion",
+        "model": "gpt-4o",
+        "choices": [{"index": 0, "message": {"role": "assistant", "content": "Mocked"}}],
+    }
+    actions.append(httpx.Response(200, json=expected))
     response = await client.post(
         "/v1/chat/completions",
-        headers={
-            "X-Agent-ID": "agent-test-001"
-        },
-        json={
-            "model": "gpt-4o",
-            "messages": [
-                {"role": "user", "content": "Hello"}
-            ],
-        },
+        headers=agent_headers(),
+        json=valid_payload(),
     )
-
     assert response.status_code == 200
-
-    assert response.json() == mocked_openai_response
-
-    # Confirm the gateway contacted the mocked upstream.
-    assert len(requests) == 1
-
-    upstream_request = requests[0]
-
-    assert upstream_request.method == "POST"
-
-    assert str(upstream_request.url).endswith(
-        "/v1/chat/completions"
-    )
-
-    # Verify that the gateway uses its configured API key.
-    assert upstream_request.headers["Authorization"] == (
-        "Bearer test-openai-api-key"
-    )
+    assert response.json() == expected
+    assert len(upstream_requests) == 1
+    upstream = upstream_requests[0]
+    assert upstream.method == "POST"
+    assert upstream.url.path.endswith("/v1/chat/completions")
+    assert upstream.headers["Authorization"] == "Bearer test-openai-api-key"
 
 
 @pytest.mark.asyncio
-async def test_upstream_timeout_returns_504(gateway_client):
-    """
-    An upstream timeout must produce a controlled gateway error.
-    """
-
-    client, responses, requests = gateway_client
-
-    responses.append(
-        httpx.ReadTimeout(
-            "OpenAI request timed out"
-        )
-    )
-
+async def test_upstream_timeout_returns_504(gateway):
+    client, _, actions, upstream_requests, _ = gateway
+    actions.append(httpx.ReadTimeout("simulated upstream read timeout"))
     response = await client.post(
         "/v1/chat/completions",
-        headers={
-            "X-Agent-ID": "agent-test-001"
-        },
-        json={
-            "model": "gpt-4o",
-            "messages": [
-                {"role": "user", "content": "Hello"}
-            ],
-        },
+        headers=agent_headers(),
+        json=valid_payload(),
     )
-
     assert response.status_code == 504
-
-    body = response.json()
-
-    assert body["error"]["type"] == "upstream_error"
-    assert body["error"]["code"] == "upstream_timeout"
-
-    assert len(requests) == 1
+    assert response.json()["error"]["code"] == "upstream_timeout"
+    assert len(upstream_requests) == 1
 
 
 @pytest.mark.asyncio
-async def test_upstream_500_is_forwarded_without_gateway_crash(
-    gateway_client
-):
-    """
-    Upstream HTTP 500 responses should be passed through safely.
-    The gateway process must remain operational.
-    """
+async def test_upstream_500_is_passed_through_and_gateway_stays_alive(gateway):
+    client, _, actions, upstream_requests, _ = gateway
+    upstream_error = {
+        "error": {"message": "upstream failure", "type": "server_error"}
+    }
+    actions.append(httpx.Response(500, json=upstream_error))
+    response = await client.post(
+        "/v1/chat/completions",
+        headers=agent_headers(),
+        json=valid_payload(),
+    )
+    assert response.status_code == 500
+    assert response.json() == upstream_error
+    assert len(upstream_requests) == 1
 
-    client, responses, requests = gateway_client
+    health = await client.get("/health")
+    assert health.status_code == 200
+    assert health.json() == {"status": "ok"}
 
-    responses.append(
-        httpx.Response(
-            status_code=500,
-            json={
-                "error": {
-                    "message": "Internal server error",
-                    "type": "server_error",
-                }
-            },
+
+@pytest.mark.asyncio
+async def test_six_identical_requests_trigger_loop_breaker_on_sixth(gateway):
+    client, _, _, upstream_requests, settings = gateway
+    payload = valid_payload("repeat this exact payload")
+    statuses = []
+
+    for _ in range(6):
+        response = await client.post(
+            "/v1/chat/completions",
+            headers=agent_headers("loop-agent-001"),
+            json=payload,
         )
+        statuses.append(response.status_code)
+        if response.status_code == 429:
+            assert response.json()["error"]["code"] == (
+                "LOOP_CIRCUIT_BREAKER_TRIGGERED"
+            )
+            assert "Retry-After" in response.headers
+
+    assert statuses == [200, 200, 200, 200, 200, 429]
+    assert len(upstream_requests) == 5
+    assert settings.loop_breaker_max_repeats == 5
+    assert settings.loop_breaker_window_seconds == 30
+
+
+@pytest.mark.asyncio
+async def test_daily_budget_exhaustion_blocks_next_request(gateway):
+    client, redis, _, upstream_requests, settings = gateway
+    agent_id = "budget-agent-001"
+    await redis.set(
+        spend_key(agent_id),
+        str(settings.default_daily_budget_usd + 0.01),
     )
 
     response = await client.post(
         "/v1/chat/completions",
-        headers={
-            "X-Agent-ID": "agent-test-001"
-        },
-        json={
-            "model": "gpt-4o",
-            "messages": [
-                {"role": "user", "content": "Hello"}
-            ],
-        },
+        headers=agent_headers(agent_id),
+        json=valid_payload("a unique budget test request"),
     )
 
-    assert response.status_code == 500
+    assert response.status_code == 402
+    assert response.json()["error"]["code"] == "DAILY_BUDGET_EXCEEDED"
+    assert upstream_requests == []
 
-    assert response.json()["error"]["type"] == "server_error"
 
-    assert len(requests) == 1
+@pytest.mark.asyncio
+@pytest.mark.parametrize("agent_id", ["../admin", "bad agent", "ab", "name\ninjected"])
+async def test_invalid_agent_id_returns_400(gateway, agent_id):
+    client, _, _, upstream_requests, _ = gateway
+    response = await client.post(
+        "/v1/chat/completions",
+        headers=agent_headers(agent_id),
+        json=valid_payload(),
+    )
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "INVALID_AGENT_ID"
+    assert upstream_requests == []
 
-    # Verify that the application remains operational.
-    health_response = await client.get("/health")
 
-    assert health_response.status_code == 200
-    assert health_response.json() == {"status": "ok"}
+@pytest.mark.asyncio
+async def test_payload_over_5_mib_returns_413(gateway):
+    client, _, _, upstream_requests, settings = gateway
+    oversized = b'{"model":"gpt-4o","messages":[],"padding":"' + (
+        b"x" * (settings.max_request_body_bytes + 1)
+    ) + b'"}'
+
+    response = await client.post(
+        "/v1/chat/completions",
+        headers={
+            **agent_headers(),
+            "Content-Type": "application/json",
+        },
+        content=oversized,
+    )
+
+    assert response.status_code == 413
+    assert response.json()["error"]["code"] == "PAYLOAD_TOO_LARGE"
+    assert upstream_requests == []
