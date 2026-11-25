@@ -1,0 +1,78 @@
+
+services:
+  gateway:
+    build:
+      context: .
+      dockerfile: Dockerfile
+
+    container_name: ai-agent-gateway
+
+    restart: unless-stopped
+
+    ports:
+      - "8000:8000"
+
+    environment:
+      OPENAI_API_KEY: ${OPENAI_API_KEY}
+      OPENAI_BASE_URL: https://api.openai.com/v1
+      UPSTREAM_TIMEOUT_SECONDS: 120.0
+      MAX_CONNECTIONS: 200
+      LOG_LEVEL: INFO
+
+      # Reserved for Module 2 integration.
+      REDIS_URL: redis://redis:6379/0
+
+    depends_on:
+      redis:
+        condition: service_healthy
+
+    networks:
+      - gateway-network
+
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+  redis:
+    image: redis:7-alpine
+
+    container_name: ai-agent-redis
+
+    restart: unless-stopped
+
+    command:
+      - redis-server
+      - --appendonly
+      - "yes"
+      - --save
+      - "60"
+      - "1000"
+
+    volumes:
+      - redis_data:/data
+
+    networks:
+      - gateway-network
+
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+    # Redis is intentionally not exposed to the public host.
+
+networks:
+  gateway-network:
+    driver: bridge
+
+volumes:
+  redis_data:
+    driver: local
