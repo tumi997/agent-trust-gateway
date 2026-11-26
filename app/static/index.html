@@ -1,0 +1,407 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="referrer" content="no-referrer">
+<title>Agent Trust &amp; FinOps · Executive Console</title>
+<style nonce="__CSP_NONCE__">
+  :root {
+    --bg: #070b13; --panel: #0f1626; --panel-2: #131c30; --border: #1d2840;
+    --text: #e8eef9; --muted: #8592a9; --faint: #56627a;
+    --accent: #7c83ff; --accent-2: #22d3ee;
+    --green: #34d399; --red: #f87171; --amber: #fbbf24;
+    --radius: 14px;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    min-height: 100vh; color: var(--text);
+    font: 14px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    background:
+      radial-gradient(1100px 520px at 85% -10%, rgba(124,131,255,.14), transparent 60%),
+      radial-gradient(900px 480px at -10% 5%, rgba(34,211,238,.09), transparent 60%),
+      var(--bg);
+  }
+  .hidden { display: none !important; }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 0 20px 48px; }
+
+  header { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 22px 0; }
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .logo { width: 36px; height: 36px; border-radius: 10px; background: linear-gradient(135deg, var(--accent), var(--accent-2));
+          box-shadow: 0 6px 24px rgba(124,131,255,.35); position: relative; }
+  .logo::after { content: ""; position: absolute; inset: 9px; border: 2px solid rgba(7,11,19,.85); border-radius: 5px; }
+  h1 { font-size: 16px; margin: 0; letter-spacing: .2px; }
+  .sub { color: var(--muted); font-size: 12px; }
+  .head-right { display: flex; align-items: center; gap: 12px; }
+
+  button { font: inherit; color: var(--text); background: var(--panel-2); border: 1px solid var(--border);
+           border-radius: 10px; padding: 8px 14px; cursor: pointer; transition: border-color .15s, background .15s, transform .05s; }
+  button:hover { border-color: #2c3b5e; background: #17223a; }
+  button:active { transform: translateY(1px); }
+  button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  button:disabled { opacity: .55; cursor: progress; }
+  button.primary { background: linear-gradient(135deg, #5b63f5, #3fb6e8); border-color: transparent; font-weight: 600; }
+  button.primary:hover { filter: brightness(1.08); }
+
+  .card { background: linear-gradient(180deg, var(--panel), #0c1322); border: 1px solid var(--border);
+          border-radius: var(--radius); padding: 18px 20px; box-shadow: 0 10px 30px rgba(0,0,0,.25); }
+  .card h2 { margin: 0 0 14px; font-size: 12px; font-weight: 600; letter-spacing: .09em; text-transform: uppercase; color: var(--muted); }
+
+  /* login */
+  #login { max-width: 420px; margin: 12vh auto 0; }
+  #login p { color: var(--muted); margin: 0 0 16px; }
+  .field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
+  .field label { font-size: 12px; color: var(--muted); }
+  input[type=password] { background: #0a101d; color: var(--text); border: 1px solid var(--border); border-radius: 10px;
+                         padding: 10px 12px; font: 14px var(--mono); }
+  input[type=password]:focus { border-color: var(--accent); }
+  .err { color: var(--red); min-height: 20px; margin-top: 10px; font-size: 13px; }
+  #login button { width: 100%; padding: 10px; }
+
+  /* toolbar */
+  .toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
+  .toolbar .left, .toolbar .right { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .live { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); cursor: pointer; user-select: none; }
+  .live input { accent-color: var(--accent); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--faint); }
+  .dot.on { background: var(--green); box-shadow: 0 0 0 0 rgba(52,211,153,.6); animation: pulse 1.8s infinite; }
+  .dot.bad { background: var(--red); }
+  @keyframes pulse { 70% { box-shadow: 0 0 0 8px rgba(52,211,153,0); } 100% { box-shadow: 0 0 0 0 rgba(52,211,153,0); } }
+  .stamp { color: var(--faint); font-size: 12px; }
+  .banner { margin-bottom: 14px; padding: 10px 14px; border-radius: 10px; border: 1px solid rgba(248,113,113,.4);
+            background: rgba(248,113,113,.08); color: #fecaca; }
+
+  /* KPIs */
+  .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-bottom: 14px; }
+  .kpi .label { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .08em; }
+  .kpi .value { font-size: 30px; font-weight: 700; margin: 6px 0 2px; letter-spacing: -.5px; font-variant-numeric: tabular-nums; }
+  .kpi .note { color: var(--faint); font-size: 12px; }
+  .kpi.allowed .value { color: var(--green); }
+  .kpi.blocked .value { color: var(--red); }
+  .kpi.spend .value { background: linear-gradient(135deg, var(--accent), var(--accent-2)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+
+  .grid-2 { display: grid; grid-template-columns: 1.15fr .85fr; gap: 14px; margin-bottom: 14px; }
+
+  /* block breakdown */
+  .reason { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; margin-bottom: 14px; }
+  .reason:last-child { margin-bottom: 0; }
+  .reason .name { font-weight: 600; }
+  .reason .code { color: var(--faint); font: 11px var(--mono); }
+  .reason .count { font-variant-numeric: tabular-nums; font-weight: 600; align-self: start; }
+  .reason.zero .name, .reason.zero .count { color: var(--faint); }
+  .bar { grid-column: 1 / -1; height: 6px; border-radius: 99px; background: #0a101d; overflow: hidden; }
+  .bar > i { display: block; height: 100%; width: 0; border-radius: 99px; background: linear-gradient(90deg, #ef4444, #f59e0b); transition: width .5s ease; }
+
+  /* verify */
+  .verify-box { border: 1px solid var(--border); border-radius: 12px; padding: 14px; background: #0a101d; margin-top: 14px; }
+  .verify-box.ok { border-color: rgba(52,211,153,.45); background: rgba(52,211,153,.06); }
+  .verify-box.warn { border-color: rgba(251,191,36,.45); background: rgba(251,191,36,.06); }
+  .verify-box.bad { border-color: rgba(248,113,113,.55); background: rgba(248,113,113,.08); }
+  .verify-box .title { font-weight: 700; margin-bottom: 6px; }
+  .verify-box.ok .title { color: var(--green); } .verify-box.warn .title { color: var(--amber); } .verify-box.bad .title { color: var(--red); }
+  .verify-box dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; font-size: 13px; }
+  .verify-box dt { color: var(--muted); } .verify-box dd { margin: 0; word-break: break-all; }
+  .mono { font-family: var(--mono); font-size: 12px; }
+  .hint { color: var(--muted); font-size: 13px; margin: 0 0 12px; }
+
+  /* feed */
+  .feed-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; min-width: 760px; }
+  th { text-align: left; color: var(--faint); font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; padding: 0 10px 10px; }
+  td { padding: 10px; border-top: 1px solid var(--border); white-space: nowrap; max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  th.num { text-align: right; }
+  tr.fresh td { animation: flash 1.6s ease-out; }
+  @keyframes flash { from { background: rgba(124,131,255,.22); } to { background: transparent; } }
+  .pill { display: inline-block; padding: 2px 9px; border-radius: 99px; font-size: 11px; font-weight: 700; letter-spacing: .05em; }
+  .pill.allowed { background: rgba(52,211,153,.14); color: var(--green); }
+  .pill.blocked { background: rgba(248,113,113,.14); color: var(--red); }
+  .empty { color: var(--faint); text-align: center; padding: 28px 0 8px; }
+
+  @media (max-width: 900px) { .kpis { grid-template-columns: repeat(2, 1fr); } .grid-2 { grid-template-columns: 1fr; } }
+  @media (max-width: 480px) { .kpis { grid-template-columns: 1fr; } }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand">
+      <div class="logo" aria-hidden="true"></div>
+      <div>
+        <h1>Agent Trust &amp; FinOps Gateway</h1>
+        <div class="sub">Executive console · CISO / CFO view</div>
+      </div>
+    </div>
+    <div class="head-right">
+      <span class="dot" id="conn-dot" title="Connection status"></span>
+      <button id="disconnect" class="hidden" type="button">Disconnect</button>
+    </div>
+  </header>
+
+  <!-- Login -->
+  <section id="login" class="card">
+    <h2>Admin sign-in</h2>
+    <p>Enter the gateway admin key. It stays in this tab's memory only and is sent as <span class="mono">X-Admin-Key</span>.</p>
+    <form id="login-form" autocomplete="off">
+      <div class="field">
+        <label for="key">Admin key</label>
+        <input id="key" type="password" autocomplete="off" spellcheck="false" required>
+      </div>
+      <button class="primary" type="submit" id="connect">Connect</button>
+      <div class="err" id="login-error" role="alert"></div>
+    </form>
+  </section>
+
+  <!-- Dashboard -->
+  <main id="app" class="hidden">
+    <div class="toolbar">
+      <div class="left">
+        <label class="live"><input type="checkbox" id="live" checked> Live updates</label>
+        <span class="stamp" id="stamp">—</span>
+      </div>
+      <div class="right">
+        <button id="refresh" type="button">Refresh</button>
+      </div>
+    </div>
+    <div class="banner hidden" id="banner" role="alert"></div>
+
+    <section class="kpis" aria-label="Key metrics">
+      <div class="card kpi"><div class="label">Total requests</div><div class="value" id="kpi-total">—</div><div class="note">all gateway decisions</div></div>
+      <div class="card kpi allowed"><div class="label">Allowed</div><div class="value" id="kpi-allowed">—</div><div class="note" id="kpi-allowed-note">&nbsp;</div></div>
+      <div class="card kpi blocked"><div class="label">Blocked</div><div class="value" id="kpi-blocked">—</div><div class="note" id="kpi-blocked-note">&nbsp;</div></div>
+      <div class="card kpi spend"><div class="label">Total spend</div><div class="value" id="kpi-spend">—</div><div class="note">non-streaming completions</div></div>
+    </section>
+
+    <section class="grid-2">
+      <div class="card">
+        <h2>Blocks by reason</h2>
+        <div id="reasons"></div>
+      </div>
+      <div class="card">
+        <h2>Cryptographic integrity</h2>
+        <p class="hint">Re-hashes every ledger row and checks the newest entry against the Redis head anchor.</p>
+        <button id="verify" class="primary" type="button">Verify Cryptographic Chain</button>
+        <div id="verify-result" class="verify-box hidden" aria-live="polite"></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Live audit feed · 15 most recent</h2>
+      <div class="feed-wrap">
+        <table>
+          <thead><tr>
+            <th>Time</th><th>Agent</th><th>Model</th><th>Action</th><th>Reason</th><th class="num">Cost</th><th>Entry hash</th>
+          </tr></thead>
+          <tbody id="feed"></tbody>
+        </table>
+        <div class="empty hidden" id="feed-empty">No audit entries yet.</div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script nonce="__CSP_NONCE__">
+(() => {
+  'use strict';
+  const POLL_MS = 4000;
+  const $ = (id) => document.getElementById(id);
+  const fmtInt = new Intl.NumberFormat('en-US');
+  const fmtUSD = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 6 });
+  const REASON_LABELS = {
+    PII_POLICY_VIOLATION: 'PII / secret leakage',
+    LOOP_CIRCUIT_BREAKER_TRIGGERED: 'Runaway loop',
+    DAILY_BUDGET_EXCEEDED: 'Budget exceeded',
+    INVALID_AGENT_CREDENTIALS: 'Bad credentials',
+    MODEL_NOT_ALLOWED: 'Model not allowed',
+  };
+  const state = { key: null, timer: null, seen: null, inflight: false };
+
+  // Everything from the API is rendered with textContent: ledger fields (model names, etc.)
+  // are client-controlled and must never be parsed as HTML.
+  function el(tag, cls, text) {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text !== undefined && text !== null) n.textContent = String(text);
+    return n;
+  }
+  const short = (h) => (h ? h.slice(0, 10) + '…' : '—');
+
+  async function api(path) {
+    const res = await fetch(path, { headers: { 'X-Admin-Key': state.key }, cache: 'no-store' });
+    let body = null;
+    try { body = await res.json(); } catch (_) { /* non-JSON error page */ }
+    if (!res.ok) {
+      const e = new Error((body && body.error && body.error.message) || ('HTTP ' + res.status));
+      e.status = res.status;
+      e.code = body && body.error && body.error.code;
+      throw e;
+    }
+    return body;
+  }
+
+  function setConn(kind) { $('conn-dot').className = 'dot' + (kind ? ' ' + kind : ''); }
+  function showBanner(msg) { const b = $('banner'); b.textContent = msg || ''; b.classList.toggle('hidden', !msg); }
+
+  /* ---------- rendering ---------- */
+  function renderKpis(s) {
+    $('kpi-total').textContent = fmtInt.format(s.total_requests);
+    $('kpi-allowed').textContent = fmtInt.format(s.allowed);
+    $('kpi-blocked').textContent = fmtInt.format(s.blocked);
+    $('kpi-spend').textContent = fmtUSD.format(s.total_spend_usd);
+    const pct = (n) => (s.total_requests ? (100 * n / s.total_requests).toFixed(1) + '% of traffic' : '\u00a0');
+    $('kpi-allowed-note').textContent = pct(s.allowed);
+    $('kpi-blocked-note').textContent = pct(s.blocked);
+  }
+
+  function renderReasons(s) {
+    const box = $('reasons');
+    box.replaceChildren();
+    const entries = Object.entries(s.blocked_by_reason || {});
+    const max = Math.max(1, ...entries.map(([, n]) => n));
+    for (const [code, n] of entries) {
+      const row = el('div', 'reason' + (n === 0 ? ' zero' : ''));
+      const left = el('div');
+      left.append(el('div', 'name', REASON_LABELS[code] || code), el('div', 'code', code));
+      const bar = el('div', 'bar');
+      const fill = document.createElement('i');
+      fill.style.width = (100 * n / max) + '%';
+      bar.append(fill);
+      row.append(left, el('div', 'count', fmtInt.format(n)), bar);
+      box.append(row);
+    }
+  }
+
+  function renderFeed(s) {
+    const body = $('feed');
+    const rows = s.recent_entries || [];
+    const first = state.seen === null;
+    const nextSeen = new Set(rows.map((r) => r.id));
+    body.replaceChildren();
+    for (const r of rows) {
+      const tr = el('tr', !first && !state.seen.has(r.id) ? 'fresh' : '');
+      const when = new Date(r.timestamp);
+      const time = el('td', null, isNaN(when) ? r.timestamp : when.toLocaleTimeString());
+      time.title = r.timestamp;
+      const pill = el('td'); pill.append(el('span', 'pill ' + String(r.action).toLowerCase(), r.action));
+      const cost = el('td', 'num mono', r.cost_usd ? fmtUSD.format(r.cost_usd) : '—');
+      const hash = el('td', 'mono', short(r.entry_hash)); hash.title = r.entry_hash;
+      const agent = el('td', 'mono', r.agent_id); agent.title = r.agent_id;
+      const model = el('td', 'mono', r.model || '—'); model.title = r.model || '';
+      const reason = el('td', null, r.reason_code); reason.title = r.reason_code;
+      tr.append(time, agent, model, pill, reason, cost, hash);
+      body.append(tr);
+    }
+    $('feed-empty').classList.toggle('hidden', rows.length > 0);
+    state.seen = nextSeen;
+  }
+
+  function renderVerify(result, failedMessage) {
+    const box = $('verify-result');
+    box.replaceChildren();
+    box.classList.remove('hidden', 'ok', 'warn', 'bad');
+    if (failedMessage) {
+      box.classList.add('bad');
+      box.append(el('div', 'title', 'Verification failed to run'), el('p', 'hint', failedMessage));
+      return;
+    }
+    const dl = el('dl');
+    const add = (k, v, mono) => { dl.append(el('dt', null, k), el('dd', mono ? 'mono' : null, v)); };
+    if (!result.valid) {
+      box.classList.add('bad');
+      box.append(el('div', 'title', 'TAMPERING DETECTED · ' + (result.code || 'INVALID')), el('p', 'hint', result.reason || ''));
+      add('Entries checked', fmtInt.format(result.entries_checked || 0));
+      if (result.first_invalid_entry_id) add('First bad entry', '#' + result.first_invalid_entry_id);
+      if (result.db_head_hash) add('Database head', result.db_head_hash, true);
+      if (result.redis_head_hash) add('Redis anchor', result.redis_head_hash, true);
+      box.append(dl);
+      return;
+    }
+    const anchor = result.head_anchor;
+    const anchorText = {
+      verified: 'Matches Redis head anchor',
+      redis_behind: 'Redis anchor lags by ' + (result.rows_ahead_of_anchor || 0) + ' row(s), which is benign and heals on the next write',
+      absent: 'No anchor published yet, so the truncation check was skipped',
+      unavailable: 'Redis unreachable, so the truncation check was skipped',
+    }[anchor] || anchor;
+    const strong = anchor === 'verified' || anchor === 'redis_behind';
+    box.classList.add(strong ? 'ok' : 'warn');
+    box.append(el('div', 'title', strong ? 'Chain verified' : 'Chain intact · anchor not checked'));
+    add('Entries checked', fmtInt.format(result.entries_checked));
+    add('Head hash', result.head_hash, true);
+    add('Head anchor', anchorText);
+    box.append(dl);
+  }
+
+  /* ---------- flow ---------- */
+  async function refresh() {
+    if (!state.key || state.inflight) return;
+    state.inflight = true;
+    try {
+      const stats = await api('/v1/dashboard/stats');
+      renderKpis(stats); renderReasons(stats); renderFeed(stats);
+      $('stamp').textContent = 'Updated ' + new Date().toLocaleTimeString();
+      showBanner(''); setConn('on');
+    } catch (e) {
+      if (e.status === 401 || e.status === 503) { disconnect(e.status === 401 ? 'Admin key rejected.' : 'Admin API is disabled on the server (ADMIN_API_KEY unset).'); }
+      else { showBanner('Could not refresh: ' + e.message); setConn('bad'); }
+    } finally { state.inflight = false; }
+  }
+
+  function startPolling() {
+    stopPolling();
+    if ($('live').checked) state.timer = setInterval(() => { if (!document.hidden) refresh(); }, POLL_MS);
+  }
+  function stopPolling() { if (state.timer) { clearInterval(state.timer); state.timer = null; } }
+
+  function disconnect(message) {
+    stopPolling();
+    state.key = null; state.seen = null;
+    $('key').value = '';
+    $('app').classList.add('hidden'); $('disconnect').classList.add('hidden');
+    $('verify-result').classList.add('hidden'); $('verify-result').replaceChildren();
+    $('login').classList.remove('hidden');
+    $('login-error').textContent = message || '';
+    setConn('');
+  }
+
+  $('login-form').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const btn = $('connect');
+    $('login-error').textContent = '';
+    state.key = $('key').value.trim();
+    if (!state.key) return;
+    btn.disabled = true;
+    try {
+      const stats = await api('/v1/dashboard/stats');
+      $('login').classList.add('hidden'); $('app').classList.remove('hidden'); $('disconnect').classList.remove('hidden');
+      state.seen = null;
+      renderKpis(stats); renderReasons(stats); renderFeed(stats);
+      $('stamp').textContent = 'Updated ' + new Date().toLocaleTimeString();
+      setConn('on'); startPolling();
+    } catch (e) {
+      state.key = null;
+      $('login-error').textContent =
+        e.status === 401 ? 'Invalid admin key.' :
+        e.status === 503 ? 'Admin API is disabled on the server (ADMIN_API_KEY is not set).' :
+        'Could not reach the gateway: ' + e.message;
+    } finally { btn.disabled = false; }
+  });
+
+  $('refresh').addEventListener('click', refresh);
+  $('live').addEventListener('change', startPolling);
+  $('disconnect').addEventListener('click', () => disconnect(''));
+  $('verify').addEventListener('click', async () => {
+    const btn = $('verify');
+    btn.disabled = true; btn.textContent = 'Verifying…';
+    try { renderVerify(await api('/v1/audit/verify')); }
+    catch (e) { renderVerify(null, e.message); }
+    finally { btn.disabled = false; btn.textContent = 'Verify Cryptographic Chain'; }
+  });
+})();
+</script>
+</body>
+</html>

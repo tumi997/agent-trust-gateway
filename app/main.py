@@ -5,7 +5,7 @@ import httpx
 from fastapi import FastAPI
 from redis import asyncio as aioredis
 
-from app.api import proxy
+from app.api import dashboard, proxy
 from app.core.audit import AuditLedger
 from app.core.config import DEFAULT_AGENT_KEYS, Settings, get_settings
 from app.core.errors import GatewayError, gateway_error_handler
@@ -54,7 +54,8 @@ async def lifespan(app: FastAPI):
         app.state.redis = redis_client
 
         # Audit ledger: creates its table; startup fails if the database is unreachable.
-        ledger = AuditLedger(settings.database_url)
+        # It gets the Redis client so it can publish the head-hash anchor after every write.
+        ledger = AuditLedger(settings.database_url, redis=redis_client)
         stack.push_async_callback(ledger.close)
         await ledger.init()
         app.state.audit_ledger = ledger
@@ -79,9 +80,10 @@ def create_app() -> FastAPI:
     settings = get_settings()  # fails fast if OPENAI_API_KEY is missing
     setup_logging(settings.log_level)
 
-    app = FastAPI(title=settings.app_name, version="0.3.0", lifespan=lifespan)
+    app = FastAPI(title=settings.app_name, version="0.4.0", lifespan=lifespan)
     app.add_exception_handler(GatewayError, gateway_error_handler)
     app.include_router(proxy.router)
+    app.include_router(dashboard.router)
 
     @app.get("/health", tags=["meta"])
     async def health() -> dict[str, str]:
