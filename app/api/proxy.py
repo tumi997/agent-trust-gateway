@@ -1,3 +1,4 @@
+import asyncio
 import json
 import logging
 import re
@@ -7,12 +8,15 @@ from datetime import datetime, timezone
 from typing import Any, AsyncIterator
 
 import httpx
-from fastapi import APIRouter, Depends, Header, Request
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import Response, StreamingResponse
 from redis.asyncio import Redis
+from sqlalchemy.exc import SQLAlchemyError
 
+from app.core.audit import ACTION_ALLOWED, ACTION_BLOCKED, REASON_OK, AuditLedger, get_ledger
 from app.core.config import Settings, get_settings
 from app.core.errors import (
+    AUDIT_UNAVAILABLE,
     INVALID_AGENT_ID,
     INVALID_JSON,
     MISSING_AGENT_ID,
@@ -22,9 +26,19 @@ from app.core.errors import (
     GatewayError,
 )
 from app.core.finops import get_redis, record_usage_cost, run_preflight_checks
+from app.core.trust import (
+    authenticate_admin,
+    authenticate_agent,
+    enforce_model_policy,
+    enforce_pii_policy,
+)
 
 logger = logging.getLogger("gateway.proxy")
 router = APIRouter(prefix="/v1", tags=["proxy"])
+
+# Bodies larger than this are PII-scanned in a worker thread: a 5 MB scan takes ~0.5 s of CPU
+# and would otherwise stall the event loop for every other agent.
+_SCAN_OFFLOAD_BYTES = 256 * 1024
 
 AGENT_ID_PATTERN = re.compile(r"^[a-zA-Z0-9_-]{3,64}$")
 
@@ -38,12 +52,9 @@ _EXCLUDED_RESPONSE_HEADERS = {
 }
 
 
-async def require_agent_id(
-    x_agent_id: str | None = Header(default=None, alias="X-Agent-ID"),
-) -> str:
-    """401 if the header is absent/empty, 400 if it is not a well-formed agent ID.
-    Runs before the body is read."""
-    agent_id = x_agent_id.strip() if x_agent_id else ""
+def validate_agent_id(raw: str | None) -> str:
+    """401 if the header is absent/empty, 400 if it is not a well-formed agent ID."""
+    agent_id = raw.strip() if raw else ""
     if not agent_id:
         raise GatewayError(
             401, "Missing required header: X-Agent-ID", "authentication_error", MISSING_AGENT_ID
@@ -94,7 +105,7 @@ def _parse_json_object(raw_body: bytes) -> dict[str, Any]:
         payload = json.loads(raw_body)
         if not isinstance(payload, dict):
             raise ValueError("body is not a JSON object")
-    except ValueError:
+    except (ValueError, RecursionError):  # RecursionError: pathologically nested JSON
         raise GatewayError(
             400, "Request body must be a valid JSON object", "invalid_request_error", INVALID_JSON
         )
@@ -160,24 +171,46 @@ def _log_request(
 @router.post("/chat/completions")
 async def chat_completions(
     request: Request,
-    agent_id: str = Depends(require_agent_id),
     settings: Settings = Depends(get_settings),
     redis: Redis = Depends(get_redis),
+    ledger: AuditLedger = Depends(get_ledger),
 ):
     request_id = uuid.uuid4().hex
     received_at = datetime.now(timezone.utc)
     started = time.perf_counter()
 
+    agent_id = "unknown"  # becomes the claimed ID as soon as it is well-formed
     model: str | None = None
     is_stream = False
 
-    # --- Pre-flight: size limit, JSON, loop breaker, daily budget. Nothing leaves the gateway yet. ---
+    async def audit(action: str, reason_code: str, cost_usd: float = 0.0) -> None:
+        # Reads agent_id / model at call time, so it records the latest known values.
+        await ledger.record_best_effort(
+            request_id=request_id,
+            timestamp=received_at,
+            agent_id=agent_id,
+            model=model,
+            action=action,
+            reason_code=reason_code,
+            cost_usd=cost_usd,
+        )
+
+    # --- Gate: identity, size, JSON, policy firewall, FinOps. Nothing leaves the gateway yet. ---
     try:
+        agent_id = validate_agent_id(request.headers.get("x-agent-id"))
+        authenticate_agent(agent_id, request.headers.get("x-agent-key"), settings)
+
         raw_body = await _read_body_limited(request, settings.max_request_body_bytes)
         payload = _parse_json_object(raw_body)
         raw_model = payload.get("model")
-        model = raw_model if isinstance(raw_model, str) else None
+        model = raw_model[:128] if isinstance(raw_model, str) else None
         is_stream = bool(payload.get("stream"))
+
+        enforce_model_policy(agent_id, raw_model, settings)
+        if len(raw_body) > _SCAN_OFFLOAD_BYTES:
+            await asyncio.to_thread(enforce_pii_policy, agent_id, payload.get("messages"))
+        else:
+            enforce_pii_policy(agent_id, payload.get("messages"))
         await run_preflight_checks(redis, agent_id, raw_model, payload.get("messages"), settings)
     except GatewayError as exc:
         _log_request(
@@ -190,6 +223,7 @@ async def chat_completions(
             started=started,
             error=exc.code,
         )
+        await audit(ACTION_BLOCKED, exc.code or "BLOCKED")
         raise
 
     log_ctx = dict(
@@ -213,14 +247,17 @@ async def chat_completions(
         },
     )
 
+    # The gateway allowed this request; from here on the audit row records the outcome.
     # Always send with stream=True so we control exactly when the body is read and closed.
     try:
         upstream = await client.send(upstream_request, stream=True)
     except httpx.TimeoutException:
         _log_request(**log_ctx, status_code=504, error=UPSTREAM_TIMEOUT)
+        await audit(ACTION_ALLOWED, UPSTREAM_TIMEOUT.upper())
         raise GatewayError(504, "Upstream request timed out", "upstream_error", UPSTREAM_TIMEOUT)
     except httpx.RequestError as exc:
         _log_request(**log_ctx, status_code=502, error=f"{UPSTREAM_UNREACHABLE}: {type(exc).__name__}")
+        await audit(ACTION_ALLOWED, UPSTREAM_UNREACHABLE.upper())
         raise GatewayError(
             502, "Could not reach upstream provider", "upstream_error", UPSTREAM_UNREACHABLE
         )
@@ -234,6 +271,15 @@ async def chat_completions(
             buffer = b""
             parsing = True  # flips to False if the line buffer overflows
             error: str | None = None
+
+            async def finalize() -> None:
+                await upstream.aclose()
+                _log_request(
+                    **log_ctx, status_code=upstream.status_code, usage=usage, error=error
+                )
+                # Streamed responses aren't charged to the daily budget (see README), so cost is 0.
+                await audit(ACTION_ALLOWED, "UPSTREAM_STREAM_ERROR" if error else REASON_OK)
+
             try:
                 async for chunk in upstream.aiter_raw():
                     yield chunk
@@ -263,10 +309,9 @@ async def chat_completions(
                 error = f"upstream_stream_error: {type(exc).__name__}"
                 raise
             finally:
-                await upstream.aclose()
-                _log_request(
-                    **log_ctx, status_code=upstream.status_code, usage=usage, error=error
-                )
+                # Shielded: a client disconnect cancels this task, and the audit row must
+                # still be written.
+                await asyncio.shield(finalize())
 
         return StreamingResponse(
             relay(),
@@ -280,6 +325,7 @@ async def chat_completions(
             body = await upstream.aread()
         except httpx.TimeoutException:
             _log_request(**log_ctx, status_code=504, error=UPSTREAM_TIMEOUT)
+            await audit(ACTION_ALLOWED, UPSTREAM_TIMEOUT.upper())
             raise GatewayError(
                 504, "Upstream request timed out", "upstream_error", UPSTREAM_TIMEOUT
             )
@@ -287,6 +333,7 @@ async def chat_completions(
             _log_request(
                 **log_ctx, status_code=502, error=f"{UPSTREAM_UNREACHABLE}: {type(exc).__name__}"
             )
+            await audit(ACTION_ALLOWED, UPSTREAM_UNREACHABLE.upper())
             raise GatewayError(
                 502, "Could not reach upstream provider", "upstream_error", UPSTREAM_UNREACHABLE
             )
@@ -297,6 +344,11 @@ async def chat_completions(
             cost_usd = await record_usage_cost(redis, agent_id, model, usage, settings)
 
         _log_request(**log_ctx, status_code=upstream.status_code, usage=usage, cost_usd=cost_usd)
+        await audit(
+            ACTION_ALLOWED,
+            REASON_OK if upstream.status_code < 400 else f"UPSTREAM_HTTP_{upstream.status_code}",
+            cost_usd or 0.0,
+        )
         return Response(
             content=body,
             status_code=upstream.status_code,
@@ -304,3 +356,23 @@ async def chat_completions(
         )
     finally:
         await upstream.aclose()  # connection is released on every path, including errors
+
+
+@router.get("/audit/verify", tags=["audit"])
+async def verify_audit_ledger(
+    request: Request,
+    settings: Settings = Depends(get_settings),
+    ledger: AuditLedger = Depends(get_ledger),
+) -> dict[str, Any]:
+    """Admin-only: re-hash the whole ledger and report the first sign of tampering, if any."""
+    authenticate_admin(request.headers.get("x-admin-key"), settings)
+    try:
+        return await ledger.verify_chain()
+    except SQLAlchemyError as exc:
+        logger.error(
+            "audit_verify_failed",
+            extra={"fields": {"event": "audit_verify_failed", "error": type(exc).__name__}},
+        )
+        raise GatewayError(
+            503, "Audit ledger is unavailable", "service_unavailable_error", AUDIT_UNAVAILABLE
+        )

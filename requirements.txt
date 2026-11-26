@@ -3,6 +3,7 @@ uvicorn[standard]>=0.30,<1.0
 httpx>=0.27,<1.0
 pydantic-settings>=2.4,<3.0
 redis>=5.0.1,<7.0
-# Coming in later modules:
-# sqlalchemy[asyncio]>=2.0
+sqlalchemy[asyncio]>=2.0.30,<3.0
+aiosqlite>=0.20,<1.0
+# Only needed when DATABASE_URL uses postgresql+asyncpg://
 # asyncpg>=0.29

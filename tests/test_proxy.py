@@ -8,19 +8,30 @@ import pytest_asyncio
 # Set before importing create_app: Settings requires OPENAI_API_KEY at startup.
 os.environ.setdefault("OPENAI_API_KEY", "test-openai-api-key")
 
+from app.core.audit import AuditLedger, get_ledger
 from app.core.config import get_settings
 from app.core.finops import get_redis, spend_key
 from app.main import create_app
 
 
 @pytest_asyncio.fixture
-async def gateway():
-    """FastAPI + isolated fake Redis + mocked upstream; no live services/network."""
+async def gateway(tmp_path):
+    """FastAPI + isolated Redis/SQLite + mocked upstream; no live services/network."""
     get_settings.cache_clear()
     settings = get_settings()
+    # Make credential/model policy deterministic even if the developer shell has env overrides.
+    settings.agent_keys_json = {
+        "agent-test-001": "sk-agent-secret-001",
+        "loop-agent-001": "sk-agent-secret-001",
+        "budget-agent-001": "sk-agent-secret-001",
+    }
+    settings.allowed_models = ["gpt-4o", "gpt-4o-mini"]
     app = create_app()
 
     redis = fakeredis.aioredis.FakeRedis(decode_responses=True)
+    ledger = AuditLedger(f"sqlite+aiosqlite:///{tmp_path / 'proxy-audit.db'}")
+    await ledger.init()
+    app.state.audit_ledger = ledger
     upstream_requests = []
     upstream_actions = []
 
@@ -43,6 +54,7 @@ async def gateway():
         timeout=10.0,
     )
     app.dependency_overrides[get_redis] = lambda: redis
+    app.dependency_overrides[get_ledger] = lambda: ledger
 
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(
@@ -53,6 +65,7 @@ async def gateway():
     app.dependency_overrides.clear()
     await app.state.http_client.aclose()
     await redis.aclose()
+    await ledger.close()
     get_settings.cache_clear()
 
 
@@ -64,7 +77,7 @@ def valid_payload(message="Hello"):
 
 
 def agent_headers(agent_id="agent-test-001"):
-    return {"X-Agent-ID": agent_id}
+    return {"X-Agent-ID": agent_id, "X-Agent-Key": "sk-agent-secret-001"}
 
 
 @pytest.mark.asyncio

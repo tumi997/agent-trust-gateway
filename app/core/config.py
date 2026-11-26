@@ -1,7 +1,11 @@
 from functools import lru_cache
 
-from pydantic import SecretStr
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# Built-in dev/test credential so local runs and tests work out of the box.
+# The app logs a warning at startup while this mapping is still the active one.
+DEFAULT_AGENT_KEYS: dict[str, str] = {"agent-test-001": "sk-agent-secret-001"}
 
 
 class Settings(BaseSettings):
@@ -43,6 +47,25 @@ class Settings(BaseSettings):
     # --- Hardening ---
     max_request_body_bytes: int = 5 * 1024 * 1024  # 5 MB
     max_sse_buffer_bytes: int = 1024 * 1024  # 1 MB
+
+    # --- Trust (Module 3) ---
+    # AGENT_KEYS_JSON='{"agent-id": "secret-key", ...}' (parsed from JSON by pydantic-settings).
+    agent_keys_json: dict[str, str] = Field(default_factory=lambda: dict(DEFAULT_AGENT_KEYS))
+    # Protects GET /v1/audit/verify. Unset = the admin endpoint is disabled (503), never open.
+    admin_api_key: SecretStr | None = None
+    # ALLOWED_MODELS='["gpt-4o", "gpt-4o-mini"]'. Exact, case-sensitive match.
+    allowed_models: list[str] = Field(default_factory=lambda: ["gpt-4o", "gpt-4o-mini"])
+
+    # --- Audit ledger (Module 3) ---
+    # Swap to e.g. postgresql+asyncpg://user:pass@host:5432/gateway for production.
+    database_url: str = "sqlite+aiosqlite:///./audit_ledger.db"
+
+    @field_validator("agent_keys_json")
+    @classmethod
+    def _no_empty_ids_or_keys(cls, value: dict[str, str]) -> dict[str, str]:
+        if any(not agent_id or not key for agent_id, key in value.items()):
+            raise ValueError("AGENT_KEYS_JSON must not contain empty agent IDs or empty keys")
+        return value
 
 
 @lru_cache
