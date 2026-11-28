@@ -1,0 +1,60 @@
+# Render Blueprint: gateway (Docker) + PostgreSQL + Key Value (Redis-compatible) on one private network.
+#
+# Deploy:  https://render.com/deploy?repo=https://github.com/<your-org>/<your-repo>
+#          (or Dashboard > New > Blueprint > pick this repo). Render asks for OPENAI_API_KEY.
+# Then:    Dashboard > agent-trust-gateway > Environment: read ADMIN_API_KEY (auto-generated),
+#          open https://<service>.onrender.com/dashboard and register your first agent.
+#
+# Plan names change over time: confirm them in the Render dashboard before deploying.
+# Use paid plans for both datastores: Render's free Postgres expires after 30 days, and
+# free Key Value does not persist data (the audit anchor and spend counters live there).
+
+databases:
+  - name: gateway-db
+    databaseName: gateway
+    user: gateway
+    plan: basic-256mb
+    postgresMajorVersion: "16"
+    region: oregon
+    ipAllowList: []            # private network only
+
+services:
+  - type: keyvalue
+    name: gateway-redis
+    plan: starter
+    region: oregon
+    # Never evict: audit:head_hash and spend counters must not be dropped under memory pressure.
+    maxmemoryPolicy: noeviction
+    ipAllowList: []            # private network only
+
+  - type: web
+    name: agent-trust-gateway
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    plan: starter
+    region: oregon             # must match the datastores for private networking
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: OPENAI_API_KEY
+        sync: false            # prompted at first deploy, never stored in git
+      - key: ADMIN_API_KEY
+        generateValue: true    # random; read it in the dashboard after the first deploy
+      - key: AGENT_KEYS_JSON
+        value: "{}"            # disable the public dev credential; register agents in /dashboard
+      - key: DATABASE_URL
+        fromDatabase:
+          name: gateway-db
+          property: connectionString   # config.py rewrites it to postgresql+asyncpg://
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: gateway-redis
+          property: connectionString
+      - key: REDIS_FAIL_OPEN
+        value: "false"
+      - key: WEB_CONCURRENCY
+        value: "2"
+      - key: LOG_LEVEL
+        value: INFO

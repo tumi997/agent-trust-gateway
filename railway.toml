@@ -1,0 +1,30 @@
+# Railway config-as-code for the GATEWAY service only.
+#
+# Railway files cannot create databases. The one-click path is:
+#   1. New Project > Deploy from GitHub repo (this file configures the build and deploy).
+#   2. In the same project: New > Database > PostgreSQL, and New > Database > Redis.
+#   3. Set these variables on the gateway service (Variables tab):
+#        DATABASE_URL     = ${{Postgres.DATABASE_URL}}      (config.py rewrites it to +asyncpg)
+#        REDIS_URL        = ${{Redis.REDIS_URL}}
+#        OPENAI_API_KEY   = <your key>
+#        ADMIN_API_KEY    = <long random value>
+#        AGENT_KEYS_JSON  = {}
+#        WEB_CONCURRENCY  = 2
+#   4. Settings > Networking > Generate Domain (public HTTPS URL), then open /dashboard.
+#   5. Optional: once it works, use "Create template" from the project so the next deployment
+#      really is one click.
+#
+# Redis persistence: the audit anchor and spend counters live in Redis. If the template Redis is
+# not configured for append-only persistence, deploy Redis from the image redis:7-alpine instead,
+# with start command:  redis-server --appendonly yes --maxmemory-policy noeviction
+# and a volume mounted at /data (reference it with ${{redis.RAILWAY_PRIVATE_DOMAIN}}).
+
+[build]
+builder = "DOCKERFILE"
+dockerfilePath = "Dockerfile"
+
+[deploy]
+healthcheckPath = "/health"
+healthcheckTimeout = 60
+restartPolicyType = "ON_FAILURE"
+restartPolicyMaxRetries = 5

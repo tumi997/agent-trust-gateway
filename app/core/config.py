@@ -67,6 +67,20 @@ class Settings(BaseSettings):
             raise ValueError("AGENT_KEYS_JSON must not contain empty agent IDs or empty keys")
         return value
 
+    @field_validator("database_url")
+    @classmethod
+    def _use_async_postgres_driver(cls, value: str) -> str:
+        """Render and Railway hand out postgres:// or postgresql:// URLs; SQLAlchemy needs the
+        asyncpg driver spelled out. asyncpg also spells TLS `ssl=`, not libpq's `sslmode=`."""
+        for scheme in ("postgres://", "postgresql://"):
+            if value.startswith(scheme):
+                value = "postgresql+asyncpg://" + value[len(scheme):]
+                break
+        if value.startswith("postgresql+asyncpg://") and "?" in value:
+            base, query = value.split("?", 1)
+            value = base + "?" + query.replace("sslmode=", "ssl=")
+        return value
+
 
 @lru_cache
 def get_settings() -> Settings:
