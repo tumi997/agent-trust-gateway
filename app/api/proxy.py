@@ -26,11 +26,12 @@ from app.core.errors import (
     GatewayError,
 )
 from app.core.finops import get_redis, record_usage_cost, run_preflight_checks
+from app.core.registry import AgentRegistry, get_registry
 from app.core.trust import (
     authenticate_admin,
-    authenticate_agent,
     enforce_model_policy,
     enforce_pii_policy,
+    resolve_agent,
 )
 
 logger = logging.getLogger("gateway.proxy")
@@ -174,6 +175,7 @@ async def chat_completions(
     settings: Settings = Depends(get_settings),
     redis: Redis = Depends(get_redis),
     ledger: AuditLedger = Depends(get_ledger),
+    registry: AgentRegistry | None = Depends(get_registry),
 ):
     request_id = uuid.uuid4().hex
     received_at = datetime.now(timezone.utc)
@@ -198,7 +200,8 @@ async def chat_completions(
     # --- Gate: identity, size, JSON, policy firewall, FinOps. Nothing leaves the gateway yet. ---
     try:
         agent_id = validate_agent_id(request.headers.get("x-agent-id"))
-        authenticate_agent(agent_id, request.headers.get("x-agent-key"), settings)
+        # Registry first (revocation, per-agent key/models/budget), .env mapping as the fallback.
+        agent = await resolve_agent(agent_id, request.headers.get("x-agent-key"), settings, registry)
 
         raw_body = await _read_body_limited(request, settings.max_request_body_bytes)
         payload = _parse_json_object(raw_body)
@@ -206,12 +209,19 @@ async def chat_completions(
         model = raw_model[:128] if isinstance(raw_model, str) else None
         is_stream = bool(payload.get("stream"))
 
-        enforce_model_policy(agent_id, raw_model, settings)
+        enforce_model_policy(agent_id, raw_model, settings, agent.allowed_models)
         if len(raw_body) > _SCAN_OFFLOAD_BYTES:
             await asyncio.to_thread(enforce_pii_policy, agent_id, payload.get("messages"))
         else:
             enforce_pii_policy(agent_id, payload.get("messages"))
-        await run_preflight_checks(redis, agent_id, raw_model, payload.get("messages"), settings)
+        await run_preflight_checks(
+            redis,
+            agent_id,
+            raw_model,
+            payload.get("messages"),
+            settings,
+            daily_budget_usd=agent.daily_budget_usd,
+        )
     except GatewayError as exc:
         _log_request(
             request_id=request_id,

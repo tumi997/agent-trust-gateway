@@ -1,7 +1,8 @@
-"""Module 3: agent authentication and the deterministic policy firewall.
+"""Agent authentication (registry first, .env fallback) and the deterministic policy firewall.
 
-Everything here is synchronous and side-effect free apart from logging, so the same
-input always produces the same verdict. No match is ever stored or logged in clear text.
+The policy checks are pure and side-effect free apart from logging, so the same input always
+produces the same verdict; the only I/O here is the registry lookup in resolve_agent().
+No PII match is ever stored or logged in clear text.
 """
 
 import hashlib
@@ -9,7 +10,9 @@ import hmac
 import logging
 import re
 from dataclasses import dataclass
-from typing import Any, Iterator
+from typing import Any, Iterator, Sequence
+
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.core.config import Settings
 from app.core.errors import (
@@ -20,6 +23,7 @@ from app.core.errors import (
     PII_POLICY_VIOLATION,
     GatewayError,
 )
+from app.core.registry import AGENT_REVOKED, REGISTRY_UNAVAILABLE, AgentRegistry, hash_key
 
 logger = logging.getLogger("gateway.trust")
 
@@ -88,12 +92,106 @@ def authenticate_admin(provided_key: str | None, settings: Settings) -> None:
 
 
 # --------------------------------------------------------------------------- #
+# Live agent resolution (registry first, .env fallback)
+# --------------------------------------------------------------------------- #
+@dataclass(frozen=True)
+class ResolvedAgent:
+    """An authenticated caller plus the limits that apply to them, whichever store they came from."""
+
+    agent_id: str
+    source: str  # "registry" or "env"
+    allowed_models: list[str]
+    daily_budget_usd: float
+
+
+async def resolve_agent(
+    agent_id: str,
+    provided_key: str | None,
+    settings: Settings,
+    registry: AgentRegistry | None = None,
+) -> ResolvedAgent:
+    """Authenticate the caller and resolve their policy.
+
+    1. Registered in the database: only the database counts. The key is checked by SHA-256 digest
+       with hmac.compare_digest, a revoked agent is refused, and the agent's own model list and
+       budget apply. There is never a fallback to AGENT_KEYS_JSON for an ID the registry knows,
+       so revoking an agent also shuts off any env entry that shares its ID.
+    2. Not in the database: legacy AGENT_KEYS_JSON authentication with the global defaults.
+
+    A wrong or missing key is always 401 INVALID_AGENT_CREDENTIALS, whether or not the agent is
+    revoked: AGENT_REVOKED is only revealed to someone who holds the agent's real key, so the
+    status code can't be used to probe which IDs exist.
+    """
+    record = None
+    if registry is not None:
+        try:
+            record = await registry.get(agent_id)
+        except SQLAlchemyError as exc:
+            # Fail closed: falling back to the env mapping here could re-admit a revoked agent.
+            logger.error(
+                "agent_registry_lookup_failed",
+                extra={"fields": {"event": "agent_registry_lookup_failed", "error": type(exc).__name__}},
+            )
+            raise GatewayError(
+                503,
+                "Agent registry is temporarily unavailable",
+                "service_unavailable_error",
+                REGISTRY_UNAVAILABLE,
+            ) from exc
+
+    if record is None:
+        authenticate_agent(agent_id, provided_key, settings)
+        return ResolvedAgent(
+            agent_id, "env", list(settings.allowed_models), settings.default_daily_budget_usd
+        )
+
+    candidate = provided_key or ""
+    key_matches = hmac.compare_digest(
+        hash_key(candidate).encode("ascii"), record.key_hash.lower().encode("utf-8")
+    )
+    if not candidate or not key_matches:
+        logger.warning(
+            "agent_auth_failed",
+            extra={
+                "fields": {
+                    "event": "agent_auth_failed",
+                    "agent_id": agent_id,
+                    "source": "registry",
+                    "reason": "missing_key" if not candidate else "bad_key",
+                }
+            },
+        )
+        raise GatewayError(
+            401,
+            "Invalid or missing agent credentials",
+            "authentication_error",
+            INVALID_AGENT_CREDENTIALS,
+        )
+    if not record.is_active:
+        logger.warning(
+            "agent_revoked_request",
+            extra={"fields": {"event": "agent_revoked_request", "agent_id": agent_id}},
+        )
+        raise GatewayError(
+            403, "This agent has been revoked", "permission_error", AGENT_REVOKED
+        )
+    return ResolvedAgent(agent_id, "registry", list(record.allowed_models), record.daily_budget_usd)
+
+
+# --------------------------------------------------------------------------- #
 # Model allow-list
 # --------------------------------------------------------------------------- #
-def enforce_model_policy(agent_id: str, model: Any, settings: Settings) -> None:
+def enforce_model_policy(
+    agent_id: str,
+    model: Any,
+    settings: Settings,
+    allowed_models: Sequence[str] | None = None,
+) -> None:
     """Exact, case-sensitive allow-list match. A missing or non-string model is blocked too
-    (fail closed). Dated snapshots such as 'gpt-4o-2024-08-06' must be listed explicitly."""
-    if isinstance(model, str) and model in settings.allowed_models:
+    (fail closed). Dated snapshots such as 'gpt-4o-2024-08-06' must be listed explicitly.
+    `allowed_models` is the agent's own list; without it the global ALLOWED_MODELS applies."""
+    allowed = settings.allowed_models if allowed_models is None else allowed_models
+    if isinstance(model, str) and model in allowed:
         return
     shown = model[:64] if isinstance(model, str) else None
     logger.warning(

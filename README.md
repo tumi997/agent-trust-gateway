@@ -1,8 +1,9 @@
-# AI Agent Trust & FinOps Gateway (v0.4)
+# AI Agent Trust & FinOps Gateway (v0.5)
 
 Module 1: core proxy. Module 2: Redis FinOps controls + hardening.
 Module 3: agent authentication, policy firewall, hash-chained audit ledger.
 Module 4: truncation-proof ledger anchor, executive dashboard, Python SDK.
+Module 5: database-backed agent registry and self-serve control plane (register, limit, revoke).
 
 ## Run locally
 
@@ -20,12 +21,13 @@ Startup fails if Redis or the audit database is unreachable (Redis can be made o
 ## Request pipeline
 
 1. `X-Agent-ID` missing -> `401`; malformed (`^[a-zA-Z0-9_-]{3,64}$`) -> `400`
-2. `X-Agent-Key` missing/wrong, or agent unknown -> `401 INVALID_AGENT_CREDENTIALS`
+2. Agent resolution: the registry first, then `AGENT_KEYS_JSON` (see below).
+   Missing/wrong key or unknown agent -> `401 INVALID_AGENT_CREDENTIALS`; revoked agent -> `403 AGENT_REVOKED`
 3. Body over 5 MB -> `413`; invalid JSON -> `400`
-4. Model not in `ALLOWED_MODELS` -> `403 MODEL_NOT_ALLOWED`
+4. Model not in the agent's allowed models (registry) or `ALLOWED_MODELS` (env) -> `403 MODEL_NOT_ALLOWED`
 5. Prompt contains a card number, US SSN, `sk-` key or `AKIA` key -> `403 PII_POLICY_VIOLATION`
 6. More than 5 identical requests in 30 s -> `429 LOOP_CIRCUIT_BREAKER_TRIGGERED`
-7. Daily budget exhausted -> `402 DAILY_BUDGET_EXCEEDED`
+7. Daily budget (the agent's own, else `DEFAULT_DAILY_BUDGET_USD`) exhausted -> `402 DAILY_BUDGET_EXCEEDED`
 8. Forward upstream; price the usage; every outcome is appended to the audit ledger
 
 ## Audit ledger and truncation defense
@@ -53,6 +55,41 @@ the next ordinary request can't erase the evidence.
 **After an incident or a deliberate reset** (e.g. you deleted `audit_ledger.db` in dev), the old
 anchor is by design indistinguishable from an attack. Restore the database from backup, or, once you
 accept the current state, run `redis-cli DEL audit:head_hash`; the next write re-anchors.
+
+## Agent registry and control plane
+
+Agents live in the `registered_agents` table (same `DATABASE_URL`): `agent_id`, `name`, `key_hash` (SHA-256 of the
+secret; the plaintext is never stored), `key_prefix`, `daily_budget_usd`, `allowed_models_json`, `is_active`, `created_at`.
+
+On each request the gateway looks the agent up **in the database first**:
+
+| agent is...                | result                                                                                        |
+|----------------------------|-----------------------------------------------------------------------------------------------|
+| registered, key correct    | its own models and budget apply; `is_active = false` -> `403 AGENT_REVOKED`                     |
+| registered, key wrong/none | `401 INVALID_AGENT_CREDENTIALS` (even if revoked, so status codes can't be used to probe IDs)  |
+| not registered             | legacy `AGENT_KEYS_JSON` check with the global `ALLOWED_MODELS` / `DEFAULT_DAILY_BUDGET_USD`   |
+| registry database down     | `503 REGISTRY_UNAVAILABLE` (fail closed: no fallback that could re-admit a revoked agent)      |
+
+A registered ID is never authenticated against `AGENT_KEYS_JSON`, so registering (or revoking) an ID also takes
+over / shuts off any env entry that shares it. Lookups are uncached: a revocation applies to the agent's next request.
+
+Admin API (header `X-Admin-Key`):
+
+```bash
+# create: the response contains "api_key" ONCE (sk-agent-<32 hex>); only its hash is stored
+curl -s -X POST localhost:8000/v1/admin/agents -H "X-Admin-Key: $ADMIN_API_KEY" -H "Content-Type: application/json" \
+  -d '{"agent_id":"stripe-billing","name":"Stripe Billing Agent","daily_budget_usd":25,"allowed_models":["gpt-4o-mini"]}'
+
+curl -s localhost:8000/v1/admin/agents -H "X-Admin-Key: $ADMIN_API_KEY"          # {"agents":[...]}, never key_hash
+
+# kill switch / restore / retune (any of daily_budget_usd, allowed_models, is_active)
+curl -s -X PATCH localhost:8000/v1/admin/agents/stripe-billing -H "X-Admin-Key: $ADMIN_API_KEY" \
+  -H "Content-Type: application/json" -d '{"is_active": false}'
+```
+
+`daily_budget_usd` and `allowed_models` default to the global settings when omitted on create. Errors: `409
+AGENT_ALREADY_EXISTS`, `404 AGENT_NOT_FOUND`, `422` for malformed bodies (bad ID, negative/NaN budget, empty models).
+The same operations are available in the **Registered agents & policies** panel at `/dashboard`.
 
 ## Dashboard
 
@@ -107,3 +144,6 @@ Also raised: `AuthenticationError` (401), `APIStatusError` (anything else non-2x
 - The PII scan is a deterministic regex + Luhn heuristic over `messages`, not a full DLP engine.
 - Admin routes share the API port and have no brute-force throttling: restrict them at the network edge.
 - Dev credentials (`agent-test-001`) are accepted until `AGENT_KEYS_JSON` is set.
+- A lost agent key can't be recovered or rotated yet: revoke the agent and register a new one.
+- Admin changes (register / revoke / retune) are written to the structured log, not yet to the hash-chained ledger.
+- Per-agent models other than `gpt-4o` / `gpt-4o-mini` are priced at `gpt-4o` rates (with a warning log).

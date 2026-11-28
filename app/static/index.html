@@ -83,6 +83,7 @@
   .kpi.blocked .value { color: var(--red); }
   .kpi.spend .value { background: linear-gradient(135deg, var(--accent), var(--accent-2)); -webkit-background-clip: text; background-clip: text; color: transparent; }
 
+  #agents-card { margin-bottom: 14px; }
   .grid-2 { display: grid; grid-template-columns: 1.15fr .85fr; gap: 14px; margin-bottom: 14px; }
 
   /* block breakdown */
@@ -121,7 +122,36 @@
   .pill.blocked { background: rgba(248,113,113,.14); color: var(--red); }
   .empty { color: var(--faint); text-align: center; padding: 28px 0 8px; }
 
-  @media (max-width: 900px) { .kpis { grid-template-columns: repeat(2, 1fr); } .grid-2 { grid-template-columns: 1fr; } }
+  /* control plane */
+  .panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+  .panel-head h2 { margin: 0; }
+  button.small { padding: 5px 11px; font-size: 12px; border-radius: 8px; }
+  button.danger { border-color: rgba(248,113,113,.5); color: #fecaca; background: rgba(248,113,113,.08); }
+  button.danger:hover { background: rgba(248,113,113,.16); border-color: rgba(248,113,113,.7); }
+  input[type=text], input[type=number] { width: 100%; background: #0a101d; color: var(--text); border: 1px solid var(--border);
+                                         border-radius: 10px; padding: 9px 12px; font: 13px var(--mono); }
+  input[type=text]:focus, input[type=number]:focus { border-color: var(--accent); }
+  .reg-form { border: 1px solid var(--border); border-radius: 12px; padding: 16px 16px 10px; background: #0a101d; margin-bottom: 16px; }
+  .form-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 4px 16px; }
+  .form-grid .lbl { font-size: 12px; color: var(--muted); }
+  .checks { display: flex; gap: 16px; margin-bottom: 8px; }
+  .chk { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; }
+  .chk input { accent-color: var(--accent); }
+  .form-actions { display: flex; gap: 10px; margin-top: 4px; }
+  .keybox { border: 1px solid rgba(52,211,153,.45); background: rgba(52,211,153,.06); border-radius: 12px; padding: 14px; margin-bottom: 16px; }
+  .keybox .title { font-weight: 700; color: var(--green); margin-bottom: 4px; }
+  .keybox .hint { margin: 0; }
+  .keyrow { display: flex; gap: 10px; flex-wrap: wrap; margin: 12px 0 6px; }
+  .keyrow input { flex: 1; min-width: 260px; }
+  .chip { display: inline-block; padding: 1px 8px; margin: 2px 4px 2px 0; border-radius: 99px; border: 1px solid var(--border); background: #0a101d; font: 11px var(--mono); }
+  td.chips { white-space: normal; max-width: 260px; }
+  .agent-id { color: var(--faint); font: 11px var(--mono); }
+  .pill.active { background: rgba(52,211,153,.14); color: var(--green); }
+  .pill.revoked { background: rgba(248,113,113,.14); color: var(--red); }
+  tr.revoked td:not(.act) { opacity: .6; }
+  td.act { text-align: right; }
+
+  @media (max-width: 900px) { .kpis { grid-template-columns: repeat(2, 1fr); } .grid-2, .form-grid { grid-template-columns: 1fr; } }
   @media (max-width: 480px) { .kpis { grid-template-columns: 1fr; } }
   @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 </style>
@@ -189,7 +219,59 @@
       </div>
     </section>
 
-    <section class="card">
+    <section class="card" id="agents-card">
+      <div class="panel-head">
+        <h2>Registered agents &amp; policies</h2>
+        <button id="reg-toggle" class="primary small" type="button">+ Register New Agent</button>
+      </div>
+
+      <div id="key-reveal" class="keybox hidden" role="status">
+        <div class="title">Agent registered. Copy its API key now.</div>
+        <p class="hint">This key is shown once and is stored only as a hash. If it is lost, revoke the agent and register a new one.</p>
+        <div class="keyrow">
+          <input id="key-value" type="text" readonly spellcheck="false" aria-label="New agent API key">
+          <button id="key-copy" type="button">Copy key</button>
+          <button id="key-dismiss" type="button">I've saved it</button>
+        </div>
+        <div class="hint" id="key-copy-note"></div>
+      </div>
+
+      <form id="reg-form" class="reg-form hidden" autocomplete="off">
+        <div class="form-grid">
+          <div class="field"><label for="ag-id">Agent ID</label>
+            <input id="ag-id" type="text" required pattern="[a-zA-Z0-9_\-]{3,64}" placeholder="stripe-billing-agent" spellcheck="false"></div>
+          <div class="field"><label for="ag-name">Display name</label>
+            <input id="ag-name" type="text" required maxlength="100" placeholder="Stripe Billing Agent"></div>
+          <div class="field"><label for="ag-budget">Daily budget (USD)</label>
+            <input id="ag-budget" type="number" min="0" step="0.01" value="10.00" required></div>
+          <div class="field"><span class="lbl">Allowed models</span>
+            <div class="checks">
+              <label class="chk"><input type="checkbox" id="ag-m-mini" checked> gpt-4o-mini</label>
+              <label class="chk"><input type="checkbox" id="ag-m-4o"> gpt-4o</label>
+            </div>
+            <input id="ag-models-extra" type="text" placeholder="other models, comma-separated" spellcheck="false" aria-label="Other allowed models">
+          </div>
+        </div>
+        <div class="form-actions">
+          <button class="primary" type="submit" id="reg-submit">Create agent</button>
+          <button type="button" id="reg-cancel">Cancel</button>
+        </div>
+        <div class="err" id="reg-error" role="alert"></div>
+      </form>
+
+      <div class="feed-wrap">
+        <table>
+          <thead><tr>
+            <th>Agent</th><th>Key</th><th class="num">Daily limit</th><th>Allowed models</th><th>Status</th><th>Created</th><th></th>
+          </tr></thead>
+          <tbody id="agents-body"></tbody>
+        </table>
+        <div class="empty hidden" id="agents-empty">No registered agents yet. Agents defined in AGENT_KEYS_JSON keep working and are not listed here.</div>
+      </div>
+      <div class="err" id="agents-error" role="alert"></div>
+    </section>
+
+    <section class="card feed-card">
       <h2>Live audit feed · 15 most recent</h2>
       <div class="feed-wrap">
         <table>
@@ -217,6 +299,7 @@
     DAILY_BUDGET_EXCEEDED: 'Budget exceeded',
     INVALID_AGENT_CREDENTIALS: 'Bad credentials',
     MODEL_NOT_ALLOWED: 'Model not allowed',
+    AGENT_REVOKED: 'Agent revoked',
   };
   const state = { key: null, timer: null, seen: null, inflight: false };
 
@@ -230,12 +313,23 @@
   }
   const short = (h) => (h ? h.slice(0, 10) + '…' : '—');
 
-  async function api(path) {
-    const res = await fetch(path, { headers: { 'X-Admin-Key': state.key }, cache: 'no-store' });
+  function errorMessage(body, status) {
+    if (body && body.error && body.error.message) return body.error.message;
+    if (body && Array.isArray(body.detail)) {
+      return body.detail.map((d) => (d.loc ? d.loc.slice(1).join('.') + ': ' : '') + d.msg).join('; ');
+    }
+    return 'HTTP ' + status;
+  }
+
+  async function api(path, opts = {}) {
+    const headers = { 'X-Admin-Key': state.key };
+    const init = { method: opts.method || 'GET', headers, cache: 'no-store' };
+    if (opts.body !== undefined) { headers['Content-Type'] = 'application/json'; init.body = JSON.stringify(opts.body); }
+    const res = await fetch(path, init);
     let body = null;
     try { body = await res.json(); } catch (_) { /* non-JSON error page */ }
     if (!res.ok) {
-      const e = new Error((body && body.error && body.error.message) || ('HTTP ' + res.status));
+      const e = new Error(errorMessage(body, res.status));
       e.status = res.status;
       e.code = body && body.error && body.error.code;
       throw e;
@@ -336,6 +430,104 @@
     box.append(dl);
   }
 
+  /* ---------- agents (control plane) ---------- */
+  function renderAgents(list) {
+    const body = $('agents-body');
+    body.replaceChildren();
+    for (const a of list) {
+      const tr = el('tr', a.is_active ? '' : 'revoked');
+      const who = el('td'); who.append(el('div', null, a.name), el('div', 'agent-id', a.agent_id));
+      const key = el('td', 'mono', a.key_prefix + '…');
+      const limit = el('td', 'num mono', fmtUSD.format(a.daily_budget_usd));
+      const models = el('td', 'chips'); (a.allowed_models || []).forEach((m) => models.append(el('span', 'chip', m)));
+      const status = el('td'); status.append(el('span', 'pill ' + (a.is_active ? 'active' : 'revoked'), a.is_active ? 'ACTIVE' : 'REVOKED'));
+      const created = new Date(a.created_at);
+      const when = el('td', null, isNaN(created) ? a.created_at : created.toLocaleDateString()); when.title = a.created_at;
+      const act = el('td', 'act');
+      const btn = el('button', 'small' + (a.is_active ? ' danger' : ''), a.is_active ? 'Revoke' : 'Activate');
+      btn.type = 'button';
+      btn.addEventListener('click', () => toggleAgent(a, btn));
+      act.append(btn);
+      tr.append(who, key, limit, models, status, when, act);
+      body.append(tr);
+    }
+    $('agents-empty').classList.toggle('hidden', list.length > 0);
+  }
+
+  async function loadAgents() {
+    try {
+      const data = await api('/v1/admin/agents');
+      renderAgents(data.agents || []);
+      $('agents-error').textContent = '';
+    } catch (e) {
+      if (e.status === 401) { disconnect('Admin key rejected.'); return; }
+      $('agents-error').textContent = 'Could not load agents: ' + e.message;
+    }
+  }
+
+  async function toggleAgent(agent, btn) {
+    if (agent.is_active && !confirm('Revoke "' + agent.name + '" (' + agent.agent_id + ')? Its requests will be rejected immediately.')) return;
+    btn.disabled = true;
+    try {
+      await api('/v1/admin/agents/' + encodeURIComponent(agent.agent_id), { method: 'PATCH', body: { is_active: !agent.is_active } });
+      $('agents-error').textContent = '';
+      await loadAgents();
+    } catch (e) {
+      $('agents-error').textContent = 'Could not update ' + agent.agent_id + ': ' + e.message;
+      btn.disabled = false;
+    }
+  }
+
+  function setRegFormOpen(open) {
+    $('reg-form').classList.toggle('hidden', !open);
+    $('reg-error').textContent = '';
+    if (open) $('ag-id').focus();
+  }
+  function resetRegForm() {
+    $('ag-id').value = ''; $('ag-name').value = ''; $('ag-budget').value = '10.00';
+    $('ag-m-mini').checked = true; $('ag-m-4o').checked = false; $('ag-models-extra').value = '';
+    $('reg-error').textContent = '';
+  }
+  function hideKey() {
+    $('key-value').value = ''; $('key-copy-note').textContent = '';
+    $('key-reveal').classList.add('hidden');
+  }
+
+  $('reg-toggle').addEventListener('click', () => setRegFormOpen($('reg-form').classList.contains('hidden')));
+  $('reg-cancel').addEventListener('click', () => { resetRegForm(); setRegFormOpen(false); });
+  $('key-dismiss').addEventListener('click', hideKey);
+  $('key-copy').addEventListener('click', async () => {
+    const input = $('key-value');
+    try { await navigator.clipboard.writeText(input.value); $('key-copy-note').textContent = 'Copied to clipboard.'; }
+    catch (_) { input.focus(); input.select(); $('key-copy-note').textContent = 'Clipboard unavailable here. The key is selected: press Ctrl/Cmd+C.'; }
+  });
+
+  $('reg-form').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const err = $('reg-error'); err.textContent = '';
+    const models = [];
+    if ($('ag-m-mini').checked) models.push('gpt-4o-mini');
+    if ($('ag-m-4o').checked) models.push('gpt-4o');
+    $('ag-models-extra').value.split(',').map((m) => m.trim()).filter(Boolean).forEach((m) => { if (!models.includes(m)) models.push(m); });
+    if (!models.length) { err.textContent = 'Choose at least one allowed model.'; return; }
+    const budget = parseFloat($('ag-budget').value);
+    if (!isFinite(budget) || budget < 0) { err.textContent = 'Daily budget must be a number of 0 or more.'; return; }
+    const btn = $('reg-submit'); btn.disabled = true;
+    try {
+      const created = await api('/v1/admin/agents', {
+        method: 'POST',
+        body: { agent_id: $('ag-id').value.trim(), name: $('ag-name').value.trim(), daily_budget_usd: budget, allowed_models: models },
+      });
+      $('key-value').value = created.api_key;
+      $('key-copy-note').textContent = 'Agent ' + created.agent_id + ' is live.';
+      $('key-reveal').classList.remove('hidden');
+      resetRegForm(); setRegFormOpen(false);
+      await loadAgents();
+    } catch (e) {
+      err.textContent = e.status === 401 ? 'Admin key rejected.' : e.message;
+    } finally { btn.disabled = false; }
+  });
+
   /* ---------- flow ---------- */
   async function refresh() {
     if (!state.key || state.inflight) return;
@@ -345,6 +537,7 @@
       renderKpis(stats); renderReasons(stats); renderFeed(stats);
       $('stamp').textContent = 'Updated ' + new Date().toLocaleTimeString();
       showBanner(''); setConn('on');
+      await loadAgents();
     } catch (e) {
       if (e.status === 401 || e.status === 503) { disconnect(e.status === 401 ? 'Admin key rejected.' : 'Admin API is disabled on the server (ADMIN_API_KEY unset).'); }
       else { showBanner('Could not refresh: ' + e.message); setConn('bad'); }
@@ -363,6 +556,7 @@
     $('key').value = '';
     $('app').classList.add('hidden'); $('disconnect').classList.add('hidden');
     $('verify-result').classList.add('hidden'); $('verify-result').replaceChildren();
+    hideKey(); resetRegForm(); setRegFormOpen(false); $('agents-body').replaceChildren(); $('agents-error').textContent = '';
     $('login').classList.remove('hidden');
     $('login-error').textContent = message || '';
     setConn('');
@@ -382,6 +576,7 @@
       renderKpis(stats); renderReasons(stats); renderFeed(stats);
       $('stamp').textContent = 'Updated ' + new Date().toLocaleTimeString();
       setConn('on'); startPolling();
+      loadAgents();
     } catch (e) {
       state.key = null;
       $('login-error').textContent =

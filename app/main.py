@@ -11,6 +11,7 @@ from app.core.config import DEFAULT_AGENT_KEYS, Settings, get_settings
 from app.core.errors import GatewayError, gateway_error_handler
 from app.core.finops import REDIS_ERRORS
 from app.core.logging import setup_logging
+from app.core.registry import AgentRegistry
 
 logger = logging.getLogger("gateway.main")
 
@@ -60,6 +61,12 @@ async def lifespan(app: FastAPI):
         await ledger.init()
         app.state.audit_ledger = ledger
 
+        # Agent registry: same database, its own table. Backs live auth, revocation and per-agent policy.
+        registry = AgentRegistry(settings.database_url)
+        stack.push_async_callback(registry.close)
+        await registry.init()
+        app.state.agent_registry = registry
+
         # One shared connection pool to the upstream provider for the whole process.
         http_client = httpx.AsyncClient(
             base_url=settings.openai_base_url,
@@ -80,7 +87,7 @@ def create_app() -> FastAPI:
     settings = get_settings()  # fails fast if OPENAI_API_KEY is missing
     setup_logging(settings.log_level)
 
-    app = FastAPI(title=settings.app_name, version="0.4.0", lifespan=lifespan)
+    app = FastAPI(title=settings.app_name, version="0.5.0", lifespan=lifespan)
     app.add_exception_handler(GatewayError, gateway_error_handler)
     app.include_router(proxy.router)
     app.include_router(dashboard.router)

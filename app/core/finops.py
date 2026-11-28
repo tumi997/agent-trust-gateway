@@ -96,9 +96,12 @@ async def get_daily_spend(redis: Redis, agent_id: str) -> float:
     return float(raw) if raw is not None else 0.0
 
 
-async def enforce_daily_budget(redis: Redis, agent_id: str, settings: Settings) -> None:
+async def enforce_daily_budget(
+    redis: Redis, agent_id: str, settings: Settings, budget_usd: float | None = None
+) -> None:
+    """`budget_usd` is the agent's own limit; without it the global default applies."""
     spent = await get_daily_spend(redis, agent_id)
-    budget = settings.default_daily_budget_usd
+    budget = settings.default_daily_budget_usd if budget_usd is None else budget_usd
     # >= so the budget is a hard cap: once it is fully consumed, nothing more goes out.
     if spent >= budget:
         logger.warning(
@@ -203,15 +206,21 @@ async def record_usage_cost(
 # Pre-flight entry point used by the proxy
 # --------------------------------------------------------------------------- #
 async def run_preflight_checks(
-    redis: Redis, agent_id: str, model: Any, messages: Any, settings: Settings
+    redis: Redis,
+    agent_id: str,
+    model: Any,
+    messages: Any,
+    settings: Settings,
+    daily_budget_usd: float | None = None,
 ) -> None:
-    """Loop breaker, then daily budget. Raises GatewayError(429 / 402) to block the request.
+    """Loop breaker, then daily budget (the agent's own, else the global default).
+    Raises GatewayError(429 / 402) to block the request.
 
     Redis outages follow `settings.redis_fail_open`: closed (503) by default.
     """
     try:
         await check_loop_breaker(redis, agent_id, model, messages, settings)
-        await enforce_daily_budget(redis, agent_id, settings)
+        await enforce_daily_budget(redis, agent_id, settings, daily_budget_usd)
     except REDIS_ERRORS as exc:
         logger.error(
             "finops_redis_error",
