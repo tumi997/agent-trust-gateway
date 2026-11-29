@@ -15,7 +15,7 @@ class Settings(BaseSettings):
         env_file=".env", env_file_encoding="utf-8", extra="ignore"
     )
 
-    app_name: str = "AI Agent Trust & FinOps Gateway"
+    app_name: str = "AegisAgent — AI Agent Trust & FinOps Gateway"
     log_level: str = "INFO"
 
     # --- Upstream provider (the key is required: the app fails fast without it) ---
