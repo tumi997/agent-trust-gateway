@@ -1,0 +1,568 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#070b13">
+<meta name="referrer" content="no-referrer">
+<title>Agent Trust &amp; FinOps Gateway · The firewall for autonomous AI agents</title>
+<meta name="description" content="Stop runaway LLM loops, enforce per-agent dollar budgets, block PII leaks in real time, and keep a tamper-evident SHA-256 audit ledger, in 2 lines of Python.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="The Financial &amp; Security Firewall for Autonomous AI Agents">
+<meta property="og:description" content="Per-agent budgets, loop circuit breaker, PII and model firewall, and a hash-chained audit ledger for your AI agents.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%237c83ff'/%3E%3Cstop offset='1' stop-color='%2322d3ee'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='32' height='32' rx='8' fill='url(%23g)'/%3E%3Crect x='9' y='9' width='14' height='14' rx='3' fill='none' stroke='%23070b13' stroke-width='2.5'/%3E%3C/svg%3E">
+<style nonce="__CSP_NONCE__">
+  :root {
+    --bg: #070b13; --panel: #0f1626; --panel-2: #131c30; --border: #1d2840;
+    --text: #e8eef9; --muted: #8e9ab1; --faint: #5b677f;
+    --accent: #7c83ff; --accent-2: #22d3ee;
+    --green: #34d399; --red: #f87171; --amber: #fbbf24;
+    --radius: 16px;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-padding-top: 84px; }
+  html, body { margin: 0; }
+  [hidden] { display: none !important; }
+  body {
+    min-height: 100vh; color: var(--text);
+    font: 16px/1.6 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    background:
+      radial-gradient(1200px 560px at 82% -8%, rgba(124,131,255,.16), transparent 60%),
+      radial-gradient(900px 520px at -8% 6%, rgba(34,211,238,.10), transparent 60%),
+      var(--bg);
+    -webkit-font-smoothing: antialiased;
+  }
+  a { color: inherit; }
+  code { font-family: var(--mono); font-size: .9em; }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 0 22px; }
+  .sr, .skip:not(:focus) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .skip:focus { position: fixed; top: 10px; left: 10px; z-index: 100; background: var(--panel-2); padding: 8px 14px; border-radius: 8px; }
+  .sr-copy { position: fixed; left: -9999px; top: 0; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 6px; }
+
+  /* buttons */
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; font: 600 15px/1 inherit; text-decoration: none;
+         color: var(--text); background: var(--panel-2); border: 1px solid var(--border); border-radius: 12px; padding: 14px 22px;
+         cursor: pointer; transition: border-color .15s, background .15s, transform .08s, box-shadow .15s; }
+  .btn:hover { border-color: #33466f; background: #18243d; }
+  .btn:active { transform: translateY(1px); }
+  .btn-primary { background: linear-gradient(135deg, #5b63f5, #2fb7e6); border-color: transparent; box-shadow: 0 10px 34px rgba(91,99,245,.35); }
+  .btn-primary:hover { background: linear-gradient(135deg, #6a71ff, #3cc4f2); border-color: transparent; box-shadow: 0 12px 40px rgba(91,99,245,.5); }
+  .btn-ghost { background: rgba(255,255,255,.02); }
+  .btn-small { padding: 9px 16px; font-size: 14px; border-radius: 10px; }
+  .btn.block { width: 100%; }
+
+  /* nav */
+  .nav { position: sticky; top: 0; z-index: 50; backdrop-filter: blur(14px); background: rgba(7,11,19,.72); border-bottom: 1px solid rgba(29,40,64,.7); }
+  .nav-in { display: flex; align-items: center; justify-content: space-between; gap: 18px; height: 66px; }
+  .brand { display: flex; align-items: center; gap: 11px; text-decoration: none; font-weight: 700; letter-spacing: .2px; }
+  .brand-name span { color: var(--faint); font-weight: 500; }
+  .logo { width: 32px; height: 32px; border-radius: 9px; background: linear-gradient(135deg, var(--accent), var(--accent-2)); box-shadow: 0 6px 22px rgba(124,131,255,.4); position: relative; flex: none; }
+  .logo::after { content: ""; position: absolute; inset: 8px; border: 2px solid rgba(7,11,19,.85); border-radius: 4px; }
+  .links { display: flex; gap: 26px; }
+  .links a { color: var(--muted); text-decoration: none; font-size: 15px; }
+  .links a:hover { color: var(--text); }
+
+  /* hero */
+  .hero { display: grid; grid-template-columns: 1.1fr .9fr; gap: 48px; align-items: center; padding-top: 78px; padding-bottom: 70px; }
+  .badge { display: inline-flex; align-items: center; gap: 9px; padding: 6px 14px; border: 1px solid var(--border); border-radius: 99px;
+           color: var(--muted); font-size: 13px; background: rgba(15,22,38,.7); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--green); display: inline-block; box-shadow: 0 0 0 0 rgba(52,211,153,.6); animation: pulse 2s infinite; }
+  @keyframes pulse { 70% { box-shadow: 0 0 0 8px rgba(52,211,153,0); } 100% { box-shadow: 0 0 0 0 rgba(52,211,153,0); } }
+  h1 { font-size: clamp(2.15rem, 4.6vw, 3.55rem); line-height: 1.08; letter-spacing: -.03em; margin: 22px 0 20px; }
+  .grad { background: linear-gradient(135deg, var(--accent), var(--accent-2)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .lede { font-size: clamp(1.02rem, 1.6vw, 1.2rem); color: var(--muted); max-width: 60ch; margin: 0 0 30px; }
+  .cta-row { display: flex; flex-wrap: wrap; gap: 14px; }
+  .micro { color: var(--faint); font-size: 13.5px; margin: 18px 0 0; }
+
+  /* decision feed (illustrative) */
+  .feed { margin: 0; background: linear-gradient(180deg, var(--panel), #0b1220); border: 1px solid var(--border); border-radius: var(--radius);
+          padding: 18px 18px 14px; box-shadow: 0 30px 80px rgba(0,0,0,.45), 0 0 0 1px rgba(124,131,255,.06); }
+  .feed figcaption { display: flex; align-items: center; gap: 9px; color: var(--muted); font-size: 12px; letter-spacing: .09em; text-transform: uppercase; margin-bottom: 12px; }
+  .feed figcaption em { margin-left: auto; font-style: normal; color: var(--faint); text-transform: none; letter-spacing: 0; }
+  .rows { list-style: none; margin: 0; padding: 0; }
+  .row { display: grid; grid-template-columns: 74px 1fr; gap: 2px 12px; padding: 11px 6px; border-top: 1px solid var(--border); font-size: 13px; opacity: 0; animation: rowin .55s ease forwards; }
+  .row .who { font-weight: 600; }
+  .row .meta { grid-column: 2; color: var(--muted); font: 12px var(--mono); overflow-wrap: anywhere; }
+  .r1 { animation-delay: .15s; } .r2 { animation-delay: .5s; } .r3 { animation-delay: .85s; } .r4 { animation-delay: 1.2s; } .r5 { animation-delay: 1.55s; }
+  @keyframes rowin { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+  .pill { display: inline-block; align-self: start; text-align: center; padding: 2px 0; border-radius: 99px; font-size: 10.5px; font-weight: 700; letter-spacing: .06em; }
+  .pill.ok { background: rgba(52,211,153,.14); color: var(--green); }
+  .pill.no { background: rgba(248,113,113,.14); color: var(--red); }
+  .chain { margin-top: 6px; padding-top: 12px; border-top: 1px solid var(--border); color: var(--faint); font-size: 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+  .chain code { color: var(--muted); }
+  .chain .ok { color: var(--green); margin-left: auto; font-weight: 600; }
+
+  /* sections */
+  .section { padding-top: 84px; padding-bottom: 20px; }
+  .sec-head { max-width: 760px; margin: 0 auto 44px; text-align: center; }
+  .eyebrow { display: inline-block; color: var(--accent-2); font-size: 12.5px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; margin-bottom: 12px; }
+  h2 { font-size: clamp(1.7rem, 3.2vw, 2.4rem); line-height: 1.15; letter-spacing: -.02em; margin: 0 0 14px; }
+  .sec-head p { color: var(--muted); margin: 0; font-size: 1.05rem; }
+  .card { background: linear-gradient(180deg, var(--panel), #0c1322); border: 1px solid var(--border); border-radius: var(--radius); padding: 28px; }
+
+  /* pillars */
+  .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
+  .pillar { transition: border-color .2s, transform .2s, box-shadow .2s; }
+  .pillar:hover { border-color: #2c3f69; transform: translateY(-3px); box-shadow: 0 18px 50px rgba(0,0,0,.35); }
+  .icon { width: 46px; height: 46px; border-radius: 12px; display: grid; place-items: center; margin-bottom: 18px; color: var(--accent-2);
+          background: linear-gradient(135deg, rgba(124,131,255,.16), rgba(34,211,238,.10)); border: 1px solid rgba(124,131,255,.25); }
+  .icon svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  h3 { font-size: 1.15rem; margin: 0 0 10px; letter-spacing: -.01em; }
+  .pillar p { color: var(--muted); margin: 0 0 18px; }
+  .chips { list-style: none; display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; }
+  .chips li { font: 11.5px var(--mono); color: var(--muted); background: #0a101d; border: 1px solid var(--border); padding: 4px 10px; border-radius: 99px; overflow-wrap: anywhere; }
+
+  /* quickstart */
+  .split { display: grid; grid-template-columns: .85fr 1.15fr; gap: 44px; align-items: center; }
+  .split h2 { margin-bottom: 18px; }
+  .steps { list-style: none; counter-reset: s; margin: 0 0 22px; padding: 0; }
+  .steps li { counter-increment: s; position: relative; padding: 0 0 16px 46px; color: var(--muted); }
+  .steps li::before { content: counter(s); position: absolute; left: 0; top: -1px; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center;
+                      font-weight: 700; font-size: 14px; color: var(--text); background: var(--panel-2); border: 1px solid var(--border); }
+  .steps b { color: var(--text); }
+  .codecard { background: #0a101d; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; box-shadow: 0 24px 70px rgba(0,0,0,.4); min-width: 0; }
+  .code-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px 10px 14px; border-bottom: 1px solid var(--border); background: #0d1424; }
+  .tabs { display: flex; gap: 6px; }
+  .tabs button { font: 600 13px inherit; color: var(--muted); background: transparent; border: 1px solid transparent; border-radius: 8px; padding: 6px 12px; cursor: pointer; }
+  .tabs button[aria-selected="true"] { color: var(--text); background: var(--panel-2); border-color: var(--border); }
+  .copy { font: 600 13px inherit; color: var(--text); background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px; padding: 6px 14px; cursor: pointer; min-width: 112px; }
+  .copy:hover { border-color: #33466f; }
+  pre.code { margin: 0; padding: 20px 22px; overflow-x: auto; font: 13.5px/1.7 var(--mono); color: #cdd7ee; tab-size: 4; }
+  pre.code code { font: inherit; }
+  .kw { color: #c4a7ff; } .st { color: #7ee0b5; } .cl { color: #7cc4ff; } .fn { color: #ffd479; } .cm { color: #5b677f; }
+
+  /* pricing */
+  .grid2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 20px; max-width: 900px; margin: 0 auto; }
+  .plan { display: flex; flex-direction: column; position: relative; padding: 34px 32px 32px; }
+  .plan.featured { border-color: rgba(124,131,255,.55); box-shadow: 0 0 0 1px rgba(124,131,255,.2), 0 26px 80px rgba(91,99,245,.22);
+                   background: linear-gradient(180deg, #131c36, #0c1322); }
+  .tag { position: absolute; top: -13px; left: 28px; font-size: 12px; font-weight: 700; letter-spacing: .06em; padding: 4px 12px; border-radius: 99px;
+         color: #07101f; background: linear-gradient(135deg, var(--accent), var(--accent-2)); }
+  .plan h3 { font-size: 1.3rem; margin-bottom: 4px; }
+  .for { color: var(--muted); margin: 0 0 20px; font-size: .95rem; }
+  .price { margin: 0 0 24px; display: flex; align-items: baseline; gap: 6px; }
+  .amt { font-size: 3rem; font-weight: 800; letter-spacing: -.04em; line-height: 1; }
+  .per { color: var(--muted); }
+  .feat { list-style: none; padding: 0; margin: 0 0 30px; flex: 1; }
+  .feat li { position: relative; padding: 7px 0 7px 30px; border-top: 1px solid rgba(29,40,64,.7); }
+  .feat li:first-child { border-top: 0; }
+  .feat li::before { content: "✓"; position: absolute; left: 0; top: 7px; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center;
+                     font-size: 12px; font-weight: 800; color: var(--green); background: rgba(52,211,153,.12); }
+  .fine { text-align: center; color: var(--faint); font-size: 13.5px; margin: 26px 0 0; }
+
+  /* closing band + footer */
+  .band { margin: 84px auto 0; text-align: center; padding: 54px 24px; border-radius: 22px; border: 1px solid rgba(124,131,255,.3);
+          background: radial-gradient(700px 260px at 50% 0%, rgba(124,131,255,.22), transparent 70%), linear-gradient(180deg, #111a31, #0b1220); }
+  .band h2 { margin-bottom: 10px; }
+  .band p { color: var(--muted); margin: 0 auto 26px; max-width: 56ch; }
+  .band .cta-row { justify-content: center; }
+  footer { margin-top: 72px; padding: 30px 0 46px; border-top: 1px solid var(--border); color: var(--faint); font-size: 13.5px; }
+  .foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 16px; }
+  .foot nav { display: flex; gap: 20px; }
+  .foot a { text-decoration: none; color: var(--muted); }
+  .foot a:hover { color: var(--text); }
+  .disclaimer { margin: 18px 0 0; max-width: 90ch; line-height: 1.55; }
+
+  /* reveal on scroll (only when JS is running) */
+  .js .reveal { opacity: 0; transform: translateY(16px); transition: opacity .6s ease, transform .6s ease; }
+  .js .reveal.in { opacity: 1; transform: none; }
+
+  /* modal */
+  dialog { padding: 0; width: min(540px, calc(100vw - 28px)); max-height: calc(100vh - 28px); overflow: auto; color: var(--text);
+           border: 1px solid #2a3b62; border-radius: 20px; background: linear-gradient(180deg, #121b33, #0b1220); box-shadow: 0 40px 120px rgba(0,0,0,.65); }
+  dialog::backdrop { background: rgba(3,6,12,.74); backdrop-filter: blur(5px); }
+  dialog[open] { animation: pop .22s ease; }
+  @keyframes pop { from { opacity: 0; transform: translateY(10px) scale(.98); } to { opacity: 1; transform: none; } }
+  .modal-pad { padding: 28px 28px 24px; }
+  .modal-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 6px; }
+  .modal-head h2 { font-size: 1.4rem; margin: 0; }
+  .x { background: transparent; border: 1px solid var(--border); color: var(--muted); width: 34px; height: 34px; border-radius: 10px; cursor: pointer; font-size: 18px; line-height: 1; }
+  .x:hover { color: var(--text); border-color: #33466f; }
+  .sub { color: var(--muted); margin: 0 0 20px; font-size: .95rem; }
+  .fields { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .field { display: flex; flex-direction: column; gap: 6px; }
+  .field.full { grid-column: 1 / -1; }
+  .field label { font-size: 12.5px; color: var(--muted); }
+  input, select, textarea { width: 100%; font: 15px inherit; color: var(--text); background: #0a101d; border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; }
+  textarea { resize: vertical; min-height: 78px; }
+  input:focus, select:focus, textarea:focus { border-color: var(--accent); outline: none; box-shadow: 0 0 0 3px rgba(124,131,255,.2); }
+  .err { color: var(--red); min-height: 22px; margin: 12px 0 0; font-size: 14px; }
+  .actions { display: flex; gap: 12px; margin-top: 8px; }
+  .actions .btn { flex: 1; }
+  .note { color: var(--faint); font-size: 12.5px; margin: 14px 0 0; }
+  .done { text-align: center; padding: 14px 0 6px; }
+  .done .tick { width: 54px; height: 54px; border-radius: 50%; margin: 0 auto 16px; display: grid; place-items: center; font-size: 26px; color: var(--green); background: rgba(52,211,153,.12); }
+  .done p { color: var(--muted); }
+  .done strong { color: var(--text); }
+
+  @media (max-width: 960px) {
+    .hero, .split { grid-template-columns: 1fr; }
+    .hero { padding-top: 48px; gap: 36px; }
+    .grid3 { grid-template-columns: 1fr; }
+    .links { display: none; }
+  }
+  @media (max-width: 720px) { .grid2 { grid-template-columns: 1fr; } .fields { grid-template-columns: 1fr; } .section { padding-top: 64px; } }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+    .row { opacity: 1; }
+    .js .reveal { opacity: 1; transform: none; }
+  }
+</style>
+</head>
+<body data-pilot-email="__PILOT_EMAIL__">
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="nav">
+  <div class="wrap nav-in">
+    <a class="brand" href="/" aria-label="Agent Trust and FinOps Gateway, home">
+      <span class="logo" aria-hidden="true"></span>
+      <span class="brand-name">Agent Trust <span>&amp;</span> FinOps</span>
+    </a>
+    <nav class="links" aria-label="Primary">
+      <a href="#features" data-scroll>Platform</a>
+      <a href="#quickstart" data-scroll>Quickstart</a>
+      <a href="#pricing" data-scroll>Pricing</a>
+    </nav>
+    <a class="btn btn-small" href="/dashboard">Control Plane</a>
+  </div>
+</header>
+
+<main id="main">
+  <!-- HERO -->
+  <section class="wrap hero">
+    <div>
+      <span class="badge"><i class="dot"></i> Now onboarding pilot customers</span>
+      <h1>The Financial &amp; Security <span class="grad">Firewall</span> for Autonomous AI Agents</h1>
+      <p class="lede">Stop runaway LLM loops, enforce per-agent dollar budgets, block PII leaks in real time, and generate tamper-evident SHA-256 compliance logs—in 2 lines of Python.</p>
+      <div class="cta-row">
+        <a class="btn btn-primary" href="/dashboard">Open CISO/CFO Control Plane →</a>
+        <a class="btn btn-ghost" href="#quickstart" data-scroll>View 60-Second Quickstart</a>
+      </div>
+      <p class="micro">OpenAI-compatible API · Deploy on Railway, Render or any Docker host</p>
+    </div>
+
+    <figure class="feed" aria-label="Illustrative decision feed">
+      <figcaption><i class="dot"></i> Decision feed <em>illustrative</em></figcaption>
+      <ul class="rows">
+        <li class="row r1"><span class="pill ok">ALLOWED</span><span class="who">billing-agent</span><span class="meta">gpt-4o-mini · $0.0004</span></li>
+        <li class="row r2"><span class="pill no">BLOCKED</span><span class="who">research-bot</span><span class="meta">LOOP_CIRCUIT_BREAKER_TRIGGERED</span></li>
+        <li class="row r3"><span class="pill no">BLOCKED</span><span class="who">support-agent</span><span class="meta">PII_POLICY_VIOLATION</span></li>
+        <li class="row r4"><span class="pill no">BLOCKED</span><span class="who">data-sync</span><span class="meta">DAILY_BUDGET_EXCEEDED</span></li>
+        <li class="row r5"><span class="pill ok">ALLOWED</span><span class="who">billing-agent</span><span class="meta">gpt-4o-mini · $0.0003</span></li>
+      </ul>
+      <div class="chain"><span>entry_hash</span><code>9f2c…e1a7</code><span>←</span><code>41bd…03c9</code><span class="ok">chain verified ✓</span></div>
+    </figure>
+  </section>
+
+  <!-- PILLARS -->
+  <section id="features" class="wrap section">
+    <div class="sec-head reveal">
+      <span class="eyebrow">The platform</span>
+      <h2>Three controls between your agents and your risk</h2>
+      <p>Every request is authenticated, checked against policy, metered, and written to an audit ledger before it reaches the model.</p>
+    </div>
+    <div class="grid3">
+      <article class="card pillar reveal">
+        <div class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 1-15.5 6.2L3 16"/><path d="M3 12a9 9 0 0 1 15.5-6.2L21 8"/><path d="M21 3v5h-5"/><path d="M3 21v-5h5"/></svg></div>
+        <h3>Real-Time FinOps &amp; Loop Circuit Breaker</h3>
+        <p>Kills infinite agent loops in &lt;5ms and enforces hard daily spend caps per agent.</p>
+        <ul class="chips"><li>429 LOOP_CIRCUIT_BREAKER_TRIGGERED</li><li>402 DAILY_BUDGET_EXCEEDED</li></ul>
+      </article>
+      <article class="card pillar reveal">
+        <div class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 5-3.5 8.5-7 10-3.5-1.5-7-5-7-10V6l7-3z"/><path d="M9 12l2 2 4-4"/></svg></div>
+        <h3>Deterministic PII &amp; Model Firewall</h3>
+        <p>Blocks credit cards, SSNs, and AWS/OpenAI keys before they ever leave your network, and redacts every match from the logs. Per-agent model allow-lists stop unapproved models.</p>
+        <ul class="chips"><li>403 PII_POLICY_VIOLATION</li><li>403 MODEL_NOT_ALLOWED</li></ul>
+      </article>
+      <article class="card pillar reveal">
+        <div class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/></svg></div>
+        <h3>Cryptographic Audit Ledger</h3>
+        <p>Blockchain-style SHA-256 hash-chained logs, with the head anchored in Redis so edits and deleted records surface on verification. Audit evidence for SOC 2, HIPAA and EU AI Act programs.</p>
+        <ul class="chips"><li>SHA-256 hash chain</li><li>Redis head anchor</li></ul>
+      </article>
+    </div>
+  </section>
+
+  <!-- QUICKSTART -->
+  <section id="quickstart" class="wrap section">
+    <div class="split">
+      <div class="reveal">
+        <span class="eyebrow">60-second quickstart</span>
+        <h2>Two lines between your agent and OpenAI</h2>
+        <ol class="steps">
+          <li><b>Register</b> an agent in the control plane and copy its key. It is shown once.</li>
+          <li><b>Paste</b> the two lines. Your agent now has an identity, a budget and a policy.</li>
+          <li><b>Verify</b> the audit chain with one click when your CISO or auditor asks.</li>
+        </ol>
+        <p class="micro">Already on the OpenAI SDK or LangChain? Point <code>base_url</code> at <code><span data-gw-url>https://gateway.example.com</span>/v1</code> and add two headers.</p>
+      </div>
+
+      <div class="codecard reveal">
+        <div class="code-top">
+          <div class="tabs" role="tablist" aria-label="SDK snippet">
+            <button type="button" role="tab" id="tab-min" aria-selected="true" aria-controls="code-min" data-tab="min">2 lines</button>
+            <button type="button" role="tab" id="tab-full" aria-selected="false" aria-controls="code-full" data-tab="full">With error handling</button>
+          </div>
+          <button type="button" class="copy" id="copy-btn">Copy</button>
+        </div>
+<pre class="code" id="code-min" role="tabpanel" aria-labelledby="tab-min" tabindex="0"><code><span class="kw">from</span> agent_trust <span class="kw">import</span> <span class="cl">TrustedAgentClient</span>
+
+client = <span class="cl">TrustedAgentClient</span>(<span class="st">"<span data-gw-url>https://gateway.example.com</span>"</span>, <span class="st">"billing-agent"</span>, <span class="st">"YOUR_AGENT_KEY"</span>)
+reply = client.<span class="fn">chat_completions</span>(<span class="st">"gpt-4o-mini"</span>, [{<span class="st">"role"</span>: <span class="st">"user"</span>, <span class="st">"content"</span>: <span class="st">"Summarise this invoice."</span>}])</code></pre>
+<pre class="code" id="code-full" role="tabpanel" aria-labelledby="tab-full" tabindex="0" hidden><code><span class="kw">from</span> agent_trust <span class="kw">import</span> (
+    <span class="cl">TrustedAgentClient</span>,
+    <span class="cl">LoopBreakerError</span>,
+    <span class="cl">BudgetExceededError</span>,
+    <span class="cl">PolicyViolationError</span>,
+)
+
+client = <span class="cl">TrustedAgentClient</span>(<span class="st">"<span data-gw-url>https://gateway.example.com</span>"</span>, <span class="st">"billing-agent"</span>, <span class="st">"YOUR_AGENT_KEY"</span>)
+
+<span class="kw">try</span>:
+    reply = client.<span class="fn">chat_completions</span>(
+        <span class="st">"gpt-4o-mini"</span>,
+        [{<span class="st">"role"</span>: <span class="st">"user"</span>, <span class="st">"content"</span>: <span class="st">"Summarise this invoice."</span>}],
+    )
+    <span class="fn">print</span>(reply[<span class="st">"choices"</span>][0][<span class="st">"message"</span>][<span class="st">"content"</span>])
+<span class="kw">except</span> <span class="cl">LoopBreakerError</span> <span class="kw">as</span> e:
+    <span class="fn">print</span>(<span class="st">f"Loop stopped. Retry in {e.retry_after}s"</span>)
+<span class="kw">except</span> <span class="cl">BudgetExceededError</span>:
+    <span class="fn">print</span>(<span class="st">"Daily budget spent: agent halted"</span>)
+<span class="kw">except</span> <span class="cl">PolicyViolationError</span> <span class="kw">as</span> e:
+    <span class="fn">print</span>(<span class="st">f"Blocked by policy: {e.code}"</span>)</code></pre>
+        <p class="sr" id="copy-status" aria-live="polite"></p>
+      </div>
+    </div>
+  </section>
+
+  <!-- PRICING -->
+  <section id="pricing" class="wrap section">
+    <div class="sec-head reveal">
+      <span class="eyebrow">Pilot pricing</span>
+      <h2>Transparent pricing. Start with a pilot.</h2>
+      <p>Simple monthly pricing in USD. Pick a tier and we'll onboard your first agents.</p>
+    </div>
+    <div class="grid2">
+      <article class="card plan reveal">
+        <h3>Starter Pilot</h3>
+        <p class="for">Governance for your first production agents.</p>
+        <p class="price"><span class="amt">$499</span><span class="per">/mo</span></p>
+        <ul class="feat">
+          <li>Up to 10 agents</li>
+          <li>Real-time loop circuit breaker</li>
+          <li>Daily spend caps per agent</li>
+          <li>PII firewall</li>
+        </ul>
+        <button type="button" class="btn btn-ghost block" data-open-modal data-plan="Starter Pilot">Request Pilot Onboarding</button>
+      </article>
+      <article class="card plan featured reveal">
+        <span class="tag">For regulated teams</span>
+        <h3>Enterprise Governance</h3>
+        <p class="for">Audit-ready controls across your whole agent fleet.</p>
+        <p class="price"><span class="amt">$2,500</span><span class="per">/mo</span></p>
+        <ul class="feat">
+          <li>Unlimited agents</li>
+          <li>PostgreSQL + Redis HA</li>
+          <li>Cryptographic audit verification</li>
+          <li>Custom compliance policies</li>
+        </ul>
+        <button type="button" class="btn btn-primary block" data-open-modal data-plan="Enterprise Governance">Request Pilot Onboarding</button>
+      </article>
+    </div>
+    <p class="fine">Not sure which tier fits? Request onboarding and tell us about your agents.</p>
+
+    <div class="band reveal">
+      <h2>Put a firewall between your agents and your budget.</h2>
+      <p>See every decision, cap every dollar, and prove it to your auditors.</p>
+      <div class="cta-row">
+        <button type="button" class="btn btn-primary" data-open-modal data-plan="Not sure yet">Request Pilot Onboarding</button>
+        <a class="btn btn-ghost" href="/dashboard">Open CISO/CFO Control Plane →</a>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div class="foot">
+      <span>© <span id="year">2026</span> Agent Trust &amp; FinOps Gateway</span>
+      <nav aria-label="Footer">
+        <a href="#features" data-scroll>Platform</a>
+        <a href="#quickstart" data-scroll>Quickstart</a>
+        <a href="#pricing" data-scroll>Pricing</a>
+        <a href="/dashboard">Control Plane</a>
+      </nav>
+    </div>
+    <p class="disclaimer">References to SOC 2, HIPAA and the EU AI Act describe the audit evidence the ledger can support. They are not a certification, and compliance depends on your overall controls. Prompts that pass the gateway's checks are forwarded to your LLM provider.</p>
+  </div>
+</footer>
+
+<!-- Request Pilot Onboarding modal. Builds a pre-filled email; nothing is sent or stored by this page. -->
+<dialog id="pilot-modal" aria-labelledby="modal-title">
+  <div class="modal-pad">
+    <div id="form-view">
+      <div class="modal-head">
+        <h2 id="modal-title">Request Pilot Onboarding</h2>
+        <button type="button" class="x" id="modal-close" aria-label="Close">×</button>
+      </div>
+      <p class="sub">Tell us a little about your team. We'll reply to set up your first agents.</p>
+      <form id="pilot-form" novalidate>
+        <div class="fields">
+          <div class="field"><label for="f-name">Your name</label><input id="f-name" type="text" autocomplete="name" maxlength="100" required></div>
+          <div class="field"><label for="f-email">Work email</label><input id="f-email" type="email" autocomplete="email" maxlength="200" required></div>
+          <div class="field"><label for="f-company">Company</label><input id="f-company" type="text" autocomplete="organization" maxlength="120" required></div>
+          <div class="field"><label for="f-plan">Plan of interest</label>
+            <select id="f-plan">
+              <option>Starter Pilot</option>
+              <option>Enterprise Governance</option>
+              <option>Not sure yet</option>
+            </select></div>
+          <div class="field full"><label for="f-agents">How many agents will you govern? (optional)</label><input id="f-agents" type="text" inputmode="numeric" maxlength="5"></div>
+          <div class="field full"><label for="f-note">Anything we should know? (optional)</label><textarea id="f-note" maxlength="1000"></textarea></div>
+        </div>
+        <p class="err" id="form-error" role="alert"></p>
+        <div class="actions">
+          <button type="button" class="btn btn-ghost" id="modal-cancel">Cancel</button>
+          <button type="submit" class="btn btn-primary">Compose email →</button>
+        </div>
+        <p class="note">This opens your email app with the request pre-filled. Nothing is sent or stored from this page.</p>
+      </form>
+    </div>
+    <div id="done-view" class="done" hidden>
+      <div class="tick" aria-hidden="true">✓</div>
+      <h2>Your email is ready to send</h2>
+      <p>Your email app should have opened with your request pre-filled. Press send and we'll be in touch.</p>
+      <p>Nothing opened? Write to <a id="done-mail" href="mailto:__PILOT_EMAIL__"><strong id="done-email">__PILOT_EMAIL__</strong></a>.</p>
+      <div class="actions"><button type="button" class="btn btn-ghost" id="done-close">Close</button></div>
+    </div>
+  </div>
+</dialog>
+
+<script nonce="__CSP_NONCE__">
+(() => {
+  'use strict';
+  const $ = (id) => document.getElementById(id);
+  const all = (sel) => Array.from(document.querySelectorAll(sel));
+  document.documentElement.classList.add('js');
+
+  const PILOT_EMAIL = (document.body.dataset.pilotEmail || '').trim();
+  const reduced = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+
+  // Show the visitor's real gateway URL in the snippets (so they are copy-paste ready).
+  if (location.origin && location.origin !== 'null') {
+    all('[data-gw-url]').forEach((n) => { n.textContent = location.origin; });
+  }
+  const year = $('year');
+  if (year) year.textContent = String(new Date().getFullYear());
+
+  /* ---- smooth in-page scrolling ---- */
+  all('a[data-scroll]').forEach((a) => a.addEventListener('click', (ev) => {
+    const target = $((a.getAttribute('href') || '').slice(1));
+    if (!target) return;
+    ev.preventDefault();
+    target.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' });
+    target.setAttribute('tabindex', '-1');
+    target.focus({ preventScroll: true });
+    if (history.replaceState) history.replaceState(null, '', '#' + target.id);
+  }));
+
+  /* ---- SDK snippet tabs + copy ---- */
+  const tabs = all('[data-tab]');
+  let active = 'min';
+  function selectTab(name) {
+    active = name;
+    tabs.forEach((t) => {
+      const on = t.dataset.tab === name;
+      t.setAttribute('aria-selected', on ? 'true' : 'false');
+      $('code-' + t.dataset.tab).hidden = !on;
+    });
+  }
+  tabs.forEach((t) => t.addEventListener('click', () => selectTab(t.dataset.tab)));
+
+  async function copyText(text) {
+    try { await navigator.clipboard.writeText(text); return true; } catch (_) { /* fall through */ }
+    const ta = document.createElement('textarea');
+    ta.value = text; ta.setAttribute('readonly', ''); ta.className = 'sr-copy';
+    document.body.append(ta); ta.select();
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch (_) { ok = false; }
+    ta.remove();
+    return ok;
+  }
+
+  const copyBtn = $('copy-btn');
+  let copyTimer = null;
+  copyBtn.addEventListener('click', async () => {
+    const ok = await copyText($('code-' + active).textContent.trim() + '\n');
+    copyBtn.textContent = ok ? 'Copied ✓' : 'Press Ctrl/Cmd+C';
+    $('copy-status').textContent = ok ? 'Code copied to clipboard.' : 'Copy failed. Select the code and press Ctrl or Cmd plus C.';
+    clearTimeout(copyTimer);
+    copyTimer = setTimeout(() => { copyBtn.textContent = 'Copy'; }, 2200);
+  });
+
+  /* ---- Request Pilot Onboarding modal (composes a mailto: link) ---- */
+  const modal = $('pilot-modal');
+
+  function openModal(plan) {
+    if (typeof modal.showModal !== 'function') {   // very old browsers: skip the form
+      window.location.href = 'mailto:' + PILOT_EMAIL + '?subject=' + encodeURIComponent('Pilot onboarding request: ' + (plan || 'Not sure yet'));
+      return;
+    }
+    $('form-error').textContent = '';
+    $('form-view').hidden = false;
+    $('done-view').hidden = true;
+    if (plan) $('f-plan').value = plan;
+    modal.showModal();
+    $('f-name').focus();
+  }
+
+  all('[data-open-modal]').forEach((b) => b.addEventListener('click', () => openModal(b.dataset.plan)));
+  ['modal-close', 'modal-cancel', 'done-close'].forEach((id) => $(id).addEventListener('click', () => modal.close()));
+  modal.addEventListener('click', (ev) => { if (ev.target === modal) modal.close(); });   // click on the backdrop
+
+  $('pilot-form').addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    const val = (id) => $(id).value.trim();
+    const name = val('f-name'), email = val('f-email'), company = val('f-company');
+    const plan = val('f-plan'), agents = val('f-agents'), note = val('f-note').slice(0, 1000);
+    const err = $('form-error');
+    if (!name || !company) { err.textContent = 'Please enter your name and company.'; return; }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { err.textContent = 'Please enter a valid work email.'; return; }
+    if (agents && !/^\d{1,5}$/.test(agents)) { err.textContent = 'Number of agents should be a whole number.'; return; }
+    if (!PILOT_EMAIL) { err.textContent = 'The contact address is not configured on this deployment.'; return; }
+
+    const body = [
+      'Hi,', '',
+      "I'd like to start a pilot of the Agent Trust & FinOps Gateway.", '',
+      'Name: ' + name,
+      'Work email: ' + email,
+      'Company: ' + company,
+      'Plan of interest: ' + plan,
+      'Agents to govern: ' + (agents || 'not sure yet'),
+      '', 'Notes:', note || '-',
+    ].join('\r\n');
+    const subject = 'Pilot onboarding request: ' + plan + ' (' + company + ')';
+    window.location.href = 'mailto:' + PILOT_EMAIL + '?subject=' + encodeURIComponent(subject) + '&body=' + encodeURIComponent(body);
+
+    $('done-email').textContent = PILOT_EMAIL;
+    $('form-view').hidden = true;
+    $('done-view').hidden = false;
+  });
+
+  /* ---- reveal on scroll ---- */
+  const reveals = all('.reveal');
+  if ('IntersectionObserver' in window && !reduced) {
+    const io = new IntersectionObserver((entries) => entries.forEach((e) => {
+      if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); }
+    }), { threshold: 0.12 });
+    reveals.forEach((el) => io.observe(el));
+  } else {
+    reveals.forEach((el) => el.classList.add('in'));
+  }
+})();
+</script>
+</body>
+</html>

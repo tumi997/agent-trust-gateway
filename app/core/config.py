@@ -58,6 +58,7 @@ class Settings(BaseSettings):
 
     # --- Audit ledger (Module 3) ---
     # Swap to e.g. postgresql+asyncpg://user:pass@host:5432/gateway for production.
+    pilot_contact_email: str = "pilot@agenttrust.dev"
     database_url: str = "sqlite+aiosqlite:///./audit_ledger.db"
 
     @field_validator("agent_keys_json")

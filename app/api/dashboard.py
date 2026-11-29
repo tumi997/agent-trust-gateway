@@ -3,6 +3,7 @@
 import logging
 import secrets
 from contextlib import contextmanager
+from html import escape as html_escape
 from pathlib import Path
 from typing import Annotated, Any, Iterator
 
@@ -27,7 +28,9 @@ from app.core.trust import authenticate_admin
 logger = logging.getLogger("gateway.dashboard")
 router = APIRouter(tags=["dashboard"])
 
-_INDEX_HTML = Path(__file__).resolve().parent.parent / "static" / "index.html"
+_STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
+_INDEX_HTML = _STATIC_DIR / "index.html"
+_LANDING_HTML = _STATIC_DIR / "landing.html"
 _RECENT_ENTRIES = 15
 
 
@@ -39,32 +42,61 @@ async def require_admin(request: Request, settings: Settings = Depends(get_setti
 # --------------------------------------------------------------------------- #
 # UI + stats
 # --------------------------------------------------------------------------- #
-@router.get("/dashboard", include_in_schema=False, response_class=HTMLResponse)
-async def dashboard_page() -> HTMLResponse:
-    """Serve the UI. The page is public static HTML (it holds no data); everything sensitive
-    comes from the admin APIs, which require X-Admin-Key.
-
-    The ledger and registry contain client-influenced strings (e.g. the requested model name), so
-    the page ships with a strict per-request-nonce CSP as defence in depth on top of the UI
-    rendering everything via textContent.
-    """
+def _page_response(
+    page: Path,
+    *,
+    connect_src: str = "'self'",
+    extra_directives: str = "",
+    replacements: dict[str, str] | None = None,
+) -> HTMLResponse:
+    """Serve a static HTML page under a strict per-request-nonce CSP: no external origins, no inline
+    handlers, and no scripts or styles without this response's nonce."""
     nonce = secrets.token_urlsafe(16)
-    html = _INDEX_HTML.read_text(encoding="utf-8").replace("__CSP_NONCE__", nonce)
+    body = page.read_text(encoding="utf-8").replace("__CSP_NONCE__", nonce)
+    for token, value in (replacements or {}).items():
+        body = body.replace(token, value)
+    csp = (
+        "default-src 'none'; "
+        f"script-src 'nonce-{nonce}'; "
+        f"style-src 'nonce-{nonce}'; "
+        f"connect-src {connect_src}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+    )
+    if extra_directives:
+        csp += "; " + extra_directives
     return HTMLResponse(
-        html,
+        body,
         headers={
-            "Content-Security-Policy": (
-                "default-src 'none'; "
-                f"script-src 'nonce-{nonce}'; "
-                f"style-src 'nonce-{nonce}'; "
-                "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
-            ),
+            "Content-Security-Policy": csp,
             "X-Frame-Options": "DENY",
             "X-Content-Type-Options": "nosniff",
             "Referrer-Policy": "no-referrer",
             "Cache-Control": "no-store",
         },
     )
+
+
+@router.api_route("/", methods=["GET", "HEAD"], include_in_schema=False, response_class=HTMLResponse)
+async def landing_page(settings: Settings = Depends(get_settings)) -> HTMLResponse:
+    """Public marketing page. It makes no network requests (connect-src 'none'), loads nothing
+    external, and the contact address is escaped before it is placed in the HTML."""
+    return _page_response(
+        _LANDING_HTML,
+        connect_src="'none'",
+        extra_directives="img-src data:",  # the inline SVG favicon
+        replacements={"__PILOT_EMAIL__": html_escape(settings.pilot_contact_email.strip(), quote=True)},
+    )
+
+
+@router.get("/dashboard", include_in_schema=False, response_class=HTMLResponse)
+async def dashboard_page() -> HTMLResponse:
+    """Serve the admin UI. The page is public static HTML (it holds no data); everything sensitive
+    comes from the admin APIs, which require X-Admin-Key.
+
+    The ledger and registry contain client-influenced strings (e.g. the requested model name), so
+    the page ships with a strict per-request-nonce CSP as defence in depth on top of the UI
+    rendering everything via textContent.
+    """
+    return _page_response(_INDEX_HTML)
 
 
 @router.get("/v1/dashboard/stats")

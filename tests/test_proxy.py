@@ -6,7 +6,7 @@ import pytest
 import pytest_asyncio
 
 # Set before importing create_app: Settings requires OPENAI_API_KEY at startup.
-os.environ.setdefault("OPENAI_API_KEY", "test-openai-api-key")
+os.environ.setdefault("OPENAI_API_KEY", "sk-test-not-a-real-key")
 
 from app.core.audit import AuditLedger, get_ledger
 from app.core.config import get_settings
@@ -112,7 +112,7 @@ async def test_valid_request_is_forwarded_and_upstream_response_returned(gateway
     upstream = upstream_requests[0]
     assert upstream.method == "POST"
     assert upstream.url.path.endswith("/v1/chat/completions")
-    assert upstream.headers["Authorization"] == "Bearer test-openai-api-key"
+    assert upstream.headers["Authorization"] == "Bearer sk-test-not-a-real-key"
 
 
 @pytest.mark.asyncio
