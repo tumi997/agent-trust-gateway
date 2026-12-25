@@ -130,6 +130,17 @@
   .tabs button[aria-selected="true"] { color: var(--text); background: var(--panel-2); border-color: var(--border); }
   .copy { font: 600 13px inherit; color: var(--text); background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px; padding: 6px 14px; cursor: pointer; min-width: 112px; }
   .copy:hover { border-color: #33466f; }
+  .qs-right { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+  .sandbox { background: linear-gradient(180deg, #111a31, #0c1322); border: 1px solid rgba(124,131,255,.35); border-radius: var(--radius); padding: 18px 20px; }
+  .sb-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; }
+  .sb-note { color: var(--muted); font-size: 13.5px; }
+  .sb-status { margin: 12px 0 0; min-height: 22px; font-size: 14px; color: var(--muted); }
+  .sb-status.ok { color: var(--green); }
+  .sb-status.bad { color: var(--red); }
+  .sb-key { display: flex; gap: 10px; margin-top: 12px; }
+  .sb-key input { flex: 1; min-width: 0; font: 13.5px var(--mono); }
+  .sb-hint { margin: 10px 0 0; color: var(--faint); font-size: 13px; }
+  .codecard.live { border-color: rgba(52,211,153,.45); box-shadow: 0 0 0 1px rgba(52,211,153,.15), 0 24px 70px rgba(0,0,0,.4); }
   pre.code { margin: 0; padding: 20px 22px; overflow-x: auto; font: 13.5px/1.7 var(--mono); color: #cdd7ee; tab-size: 4; }
   pre.code code { font: inherit; }
   .kw { color: #c4a7ff; } .st { color: #7ee0b5; } .cl { color: #7cc4ff; } .fn { color: #ffd479; } .cm { color: #5b677f; }
@@ -300,17 +311,33 @@
         <p class="micro">Already on the OpenAI SDK or LangChain? Point <code>base_url</code> at <code><span data-gw-url>https://gateway.example.com</span>/v1</code> and add two headers.</p>
       </div>
 
-      <div class="codecard reveal">
+      <div class="qs-right">
+      <div class="sandbox reveal" id="sandbox">
+        <div class="sb-row">
+          <button type="button" class="btn btn-primary" id="sandbox-btn">Generate Free Sandbox Key ($0.50 limit)</button>
+          <span class="sb-note">No signup · gpt-4o-mini only · $0.50/day cap</span>
+        </div>
+        <p class="sb-status" id="sandbox-status" role="status" aria-live="polite"></p>
+        <div class="sb-key" id="sandbox-key-box" hidden>
+          <label class="sr" for="sandbox-key">Your sandbox API key</label>
+          <input id="sandbox-key" type="text" readonly spellcheck="false">
+          <button type="button" class="btn btn-ghost btn-small" id="sandbox-copy">Copy key</button>
+        </div>
+        <p class="sb-hint" id="sandbox-hint" hidden>Shown once: copy it now. Your snippet below already has it filled in. No SDK installed? Use the curl tab.</p>
+      </div>
+
+      <div class="codecard reveal" id="code-card">
         <div class="code-top">
           <div class="tabs" role="tablist" aria-label="SDK snippet">
             <button type="button" role="tab" id="tab-min" aria-selected="true" aria-controls="code-min" data-tab="min">2 lines</button>
             <button type="button" role="tab" id="tab-full" aria-selected="false" aria-controls="code-full" data-tab="full">With error handling</button>
+            <button type="button" role="tab" id="tab-curl" aria-selected="false" aria-controls="code-curl" data-tab="curl">curl</button>
           </div>
           <button type="button" class="copy" id="copy-btn">Copy</button>
         </div>
 <pre class="code" id="code-min" role="tabpanel" aria-labelledby="tab-min" tabindex="0"><code><span class="kw">from</span> agent_trust <span class="kw">import</span> <span class="cl">TrustedAgentClient</span>
 
-client = <span class="cl">TrustedAgentClient</span>(<span class="st">"<span data-gw-url>https://gateway.example.com</span>"</span>, <span class="st">"billing-agent"</span>, <span class="st">"YOUR_AGENT_KEY"</span>)
+client = <span class="cl">TrustedAgentClient</span>(<span class="st">"<span data-gw-url>https://gateway.example.com</span>"</span>, <span class="st">"<span data-agent-id>billing-agent</span>"</span>, <span class="st">"<span data-agent-key>YOUR_AGENT_KEY</span>"</span>)
 reply = client.<span class="fn">chat_completions</span>(<span class="st">"gpt-4o-mini"</span>, [{<span class="st">"role"</span>: <span class="st">"user"</span>, <span class="st">"content"</span>: <span class="st">"Summarise this invoice."</span>}])</code></pre>
 <pre class="code" id="code-full" role="tabpanel" aria-labelledby="tab-full" tabindex="0" hidden><code><span class="kw">from</span> agent_trust <span class="kw">import</span> (
     <span class="cl">TrustedAgentClient</span>,
@@ -319,7 +346,7 @@ reply = client.<span class="fn">chat_completions</span>(<span class="st">"gpt-4o
     <span class="cl">PolicyViolationError</span>,
 )
 
-client = <span class="cl">TrustedAgentClient</span>(<span class="st">"<span data-gw-url>https://gateway.example.com</span>"</span>, <span class="st">"billing-agent"</span>, <span class="st">"YOUR_AGENT_KEY"</span>)
+client = <span class="cl">TrustedAgentClient</span>(<span class="st">"<span data-gw-url>https://gateway.example.com</span>"</span>, <span class="st">"<span data-agent-id>billing-agent</span>"</span>, <span class="st">"<span data-agent-key>YOUR_AGENT_KEY</span>"</span>)
 
 <span class="kw">try</span>:
     reply = client.<span class="fn">chat_completions</span>(
@@ -333,7 +360,13 @@ client = <span class="cl">TrustedAgentClient</span>(<span class="st">"<span data
     <span class="fn">print</span>(<span class="st">"Daily budget spent: agent halted"</span>)
 <span class="kw">except</span> <span class="cl">PolicyViolationError</span> <span class="kw">as</span> e:
     <span class="fn">print</span>(<span class="st">f"Blocked by policy: {e.code}"</span>)</code></pre>
+<pre class="code" id="code-curl" role="tabpanel" aria-labelledby="tab-curl" tabindex="0" hidden><code>curl -s <span data-gw-url>https://gateway.example.com</span>/v1/chat/completions \
+  -H "Content-Type: application/json" \
+  -H "X-Agent-ID: <span data-agent-id>billing-agent</span>" \
+  -H "X-Agent-Key: <span data-agent-key>YOUR_AGENT_KEY</span>" \
+  -d '{"model":"gpt-4o-mini","messages":[{"role":"user","content":"Say hello in five words."}]}'</code></pre>
         <p class="sr" id="copy-status" aria-live="polite"></p>
+      </div>
       </div>
     </div>
   </section>
@@ -501,6 +534,55 @@ client = <span class="cl">TrustedAgentClient</span>(<span class="st">"<span data
     $('copy-status').textContent = ok ? 'Code copied to clipboard.' : 'Copy failed. Select the code and press Ctrl or Cmd plus C.';
     clearTimeout(copyTimer);
     copyTimer = setTimeout(() => { copyBtn.textContent = 'Copy'; }, 2200);
+  });
+
+  /* ---- free sandbox key ---- */
+  const sbBtn = $('sandbox-btn'), sbStatus = $('sandbox-status'), sbCopy = $('sandbox-copy');
+  const setStatus = (msg, kind) => { sbStatus.textContent = msg; sbStatus.className = 'sb-status' + (kind ? ' ' + kind : ''); };
+  const hoursFrom = (seconds) => { const h = Math.ceil(Number(seconds) / 3600); return isFinite(h) && h > 0 ? h : null; };
+
+  // Put the real credentials into every snippet, so what the visitor copies runs as-is.
+  function fillSnippets(agentId, apiKey) {
+    all('[data-agent-id]').forEach((n) => { n.textContent = agentId; });
+    all('[data-agent-key]').forEach((n) => { n.textContent = apiKey; });
+    $('code-card').classList.add('live');
+  }
+
+  sbBtn.addEventListener('click', async () => {
+    sbBtn.disabled = true;
+    setStatus('Generating your key…');
+    try {
+      const res = await fetch('/v1/sandbox/keys', { method: 'POST', headers: { Accept: 'application/json' }, cache: 'no-store' });
+      let data = null;
+      try { data = await res.json(); } catch (_) { /* non-JSON error page */ }
+      if (res.ok && data && data.api_key) {
+        $('sandbox-key').value = data.api_key;
+        $('sandbox-key-box').hidden = false;
+        $('sandbox-hint').hidden = false;
+        fillSnippets(data.agent_id, data.api_key);
+        selectTab('min');
+        setStatus('Your sandbox key is ready: $' + Number(data.daily_limit_usd).toFixed(2) + '/day, gpt-4o-mini only.', 'ok');
+        sbBtn.textContent = 'Generate another key';
+      } else {
+        const msg = (data && data.error && data.error.message) || 'Could not create a sandbox key right now. Please try again shortly.';
+        const hrs = res.status === 429 ? hoursFrom(res.headers.get('Retry-After')) : null;
+        setStatus(msg + (hrs ? ' Try again in about ' + hrs + (hrs === 1 ? ' hour.' : ' hours.') : ''), 'bad');
+      }
+    } catch (_) {
+      setStatus('Network error. Check your connection and try again.', 'bad');
+    } finally {
+      sbBtn.disabled = false;
+    }
+  });
+
+  let sbCopyTimer = null;
+  sbCopy.addEventListener('click', async () => {
+    const input = $('sandbox-key');
+    const ok = await copyText(input.value);
+    if (!ok) { input.focus(); input.select(); }
+    sbCopy.textContent = ok ? 'Copied ✓' : 'Press Ctrl/Cmd+C';
+    clearTimeout(sbCopyTimer);
+    sbCopyTimer = setTimeout(() => { sbCopy.textContent = 'Copy key'; }, 2200);
   });
 
   /* ---- Request Pilot Onboarding modal (composes a mailto: link) ---- */

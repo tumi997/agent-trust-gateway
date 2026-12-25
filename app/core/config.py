@@ -9,6 +9,11 @@ DEFAULT_AGENT_KEYS: dict[str, str] = {"agent-test-001": "sk-agent-secret-001"}
 
 
 class Settings(BaseSettings):
+    sandbox_allowed_models: list[str] = ["gpt-4o-mini"]
+    sandbox_global_daily_cap_usd: float = 25.0
+    sandbox_daily_budget_usd: float = 0.50
+    sandbox_keys_per_ip_per_day: int = 3
+    trusted_proxy_hops: int = 1
     """Gateway configuration, loaded from environment variables / .env."""
 
     model_config = SettingsConfigDict(

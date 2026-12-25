@@ -77,7 +77,7 @@ def test_landing_page_is_self_contained_and_csp_strict():
     assert "__CSP_NONCE__" not in page and "__PILOT_EMAIL__" not in page   # both templates were filled in
 
     assert "default-src 'none'" in csp
-    assert "connect-src 'none'" in csp                       # the page makes no requests
+    assert "connect-src 'self'" in csp                       # same-origin only: the sandbox-key call
     assert "'unsafe-inline'" not in csp and "'unsafe-eval'" not in csp
     assert response.headers["x-frame-options"] == "DENY"
     assert response.headers["x-content-type-options"] == "nosniff"
@@ -135,3 +135,15 @@ def test_landing_sdk_snippets_are_valid_python_using_real_sdk_names(block_id):
     assert len(constructor.args) == 3                       # base_url, agent_id, agent_key
     assert any(getattr(c.func, "attr", "") == "chat_completions" for c in calls)
     assert hasattr(agent_trust.TrustedAgentClient, "chat_completions")
+
+
+def test_landing_page_offers_the_sandbox_key_flow():
+    response = client.get("/")
+    page = response.text
+    assert 'id="sandbox-btn"' in page
+    assert "Generate Free Sandbox Key ($0.50 limit)" in _plain_text(page)
+    assert "connect-src 'self'" in response.headers["content-security-policy"]   # lets the button's fetch run
+    # Every runnable snippet has slots for the generated credentials to be injected into.
+    for block_id in ("code-min", "code-full", "code-curl"):
+        block = re.search(rf'<pre[^>]*id="{block_id}"[^>]*>(.*?)</pre>', page, re.DOTALL).group(1)
+        assert "data-agent-id" in block and "data-agent-key" in block, block_id
