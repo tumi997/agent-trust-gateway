@@ -9,6 +9,7 @@ DEFAULT_AGENT_KEYS: dict[str, str] = {"agent-test-001": "sk-agent-secret-001"}
 
 
 class Settings(BaseSettings):
+    sandbox_max_keys_per_day: int = 100
     sandbox_allowed_models: list[str] = ["gpt-4o-mini"]
     sandbox_global_daily_cap_usd: float = 25.0
     sandbox_daily_budget_usd: float = 0.50
