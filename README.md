@@ -2,9 +2,9 @@
 
 **Stop runaway LLM loops, enforce per-agent daily dollar budgets, block PII/secret leaks in real time, and generate tamper-evident SHA-256 compliance logs—in 2 lines of Python.**
 
-* **⚡ Live Interactive Sandbox (\$0.50 Free Test Key in 1 Click):** [https://onrender.com](https://onrender.com)
-* **🎛️ CISO / CFO Control Plane:** [https://onrender.com](https://onrender.com)
-* **🎥 40-Second Live Walkthrough:** [Watch Video Demo](https://google.com)
+* **⚡ Live Interactive Sandbox (\$0.50 Free Test Key in 1 Click):** [https://agent-trust-gateway.onrender.com/](https://agent-trust-gateway.onrender.com/)
+* **🎛️ CISO / CFO Control Plane:** [https://agent-trust-gateway.onrender.com/dashboard](https://agent-trust-gateway.onrender.com/dashboard)
+* **🎥 40-Second Live Walkthrough:** [Watch Video Demo](https://drive.google.com/file/d/1BxV6SD2PBfRRwTgIggoKW5OG57j1Meb4/view?usp=sharing)
 
 ---
 
@@ -19,24 +19,24 @@ When autonomous multi-step agents run in production, three failure modes break b
 
 ## 60-Second Quickstart
 
-1. Grab a free `$0.50`-capped test key in 1 click on the [Live Storefront](https://onrender.com).
+1. Grab a free `$0.50`-capped test key in 1 click on the [Live Storefront](https://agent-trust-gateway.onrender.com/).
 2. Point your agent at the gateway in **2 lines of Python**:
 
 ```python
 from agent_trust import TrustedAgentClient
 
-client = TrustedAgentClient("https://onrender.com", "YOUR_AGENT_ID", "YOUR_AGENT_KEY")
+client = TrustedAgentClient("https://agent-trust-gateway.onrender.com", "YOUR_AGENT_ID", "YOUR_AGENT_KEY")
 reply = client.chat_completions("gpt-4o-mini", [{"role": "user", "content": "Summarise this invoice."}])
 ```
 
-*(Using the standard OpenAI Python SDK or LangChain? Simply set `base_url="https://onrender.com"` and pass `X-Agent-Id` + `Authorization: Bearer <AGENT_KEY>`).*
+*(Using the standard OpenAI Python SDK or LangChain? Simply set `base_url="https://agent-trust-gateway.onrender.com/v1"` and pass `X-Agent-Id` + `Authorization: Bearer <AGENT_KEY>`).*
 
 ---
 
 ## Self-Hosting (Docker / Render / Railway)
 
 ```bash
-git clone https://github.com
+git clone https://github.com/tumi997/agent-trust-gateway.git
 cd agent-trust-gateway
 cp .env.example .env
 # Set OPENAI_API_KEY, DATABASE_URL (PostgreSQL/SQLite), REDIS_URL, and ADMIN_API_KEY
