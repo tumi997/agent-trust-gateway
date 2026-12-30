@@ -158,7 +158,7 @@ async def main() -> None:
                 r_denied = await gw.post(
                     "/v1/chat/completions",
                     headers=headers,
-                    json={"model": "gpt-4o-mini", "messages": [{"role": "user", "content": "Over-budget call"}]},
+                    json={"model": "gpt-4o-mini", "max_tokens": 1000, "messages": [{"role": "user", "content": "Over-budget call"}]},
                 )
                 err_code = r_denied.json().get("error", {}).get("code")
                 final_spent = await get_daily_spend(fake_redis, record.agent_id)
