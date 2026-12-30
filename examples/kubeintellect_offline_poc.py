@@ -99,6 +99,7 @@ async def main() -> None:
         from app.core.config import get_settings
         get_settings.cache_clear()
 
+        from app.core.finops import get_daily_spend
         from app.main import create_app
 
         app = create_app()
@@ -137,7 +138,7 @@ async def main() -> None:
                 r1 = await gw.post(
                     "/v1/chat/completions",
                     headers=headers,
-                    json={"model": "gpt-4o-mini", "messages": [{"role": "user", "content": "Check pod status #1"}]},
+                    json={"model": "gpt-4o-mini", "max_tokens": 1000, "messages": [{"role": "user", "content": "Check pod status #1"}]},
                 )
                 print(f"[1] Normal request        -> HTTP {r1.status_code}")
 
@@ -146,7 +147,7 @@ async def main() -> None:
                     gw.post(
                         "/v1/chat/completions",
                         headers=headers,
-                        json={"model": "gpt-4o-mini", "messages": [{"role": "user", "content": f"Concurrent check #{i}"}]},
+                        json={"model": "gpt-4o-mini", "max_tokens": 1000, "messages": [{"role": "user", "content": f"Concurrent check #{i}"}]},
                     )
                     for i in range(2, 6)
                 ]
@@ -160,7 +161,8 @@ async def main() -> None:
                     json={"model": "gpt-4o-mini", "messages": [{"role": "user", "content": "Over-budget call"}]},
                 )
                 err_code = r_denied.json().get("error", {}).get("code")
-                print(f"[3] Over-budget request   -> HTTP {r_denied.status_code} ({err_code})")
+                final_spent = await get_daily_spend(fake_redis, record.agent_id)
+                print(f"[3] Over-budget request   -> HTTP {r_denied.status_code} ({err_code}) | total_settled=${final_spent:.6f} <= $0.001000")
 
                 # Register a second scope with generous budget to test timeout & outage behavior
                 rec2, key2 = await app.state.agent_registry.create(

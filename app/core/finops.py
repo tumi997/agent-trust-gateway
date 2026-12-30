@@ -241,3 +241,46 @@ async def run_preflight_checks(
             "service_unavailable_error",
             FINOPS_UNAVAILABLE,
         ) from exc
+_RESERVE_LOCK = asyncio.Lock()
+
+def estimate_reservation_usd(model: str | None, payload: dict[str, Any], settings: Settings, budget_usd: float) -> float:
+    msgs = payload.get("messages")
+    p_tok = max((len(json.dumps(msgs, default=str)) if msgs is not None else 0) // 4, 1)
+    raw_max = payload.get("max_completion_tokens") or payload.get("max_tokens")
+    try:
+        c_tok = max(int(raw_max), 1) if raw_max is not None else 256
+    except (TypeError, ValueError):
+        c_tok = 256
+    est = calculate_cost_usd(model, p_tok, c_tok, settings)
+    if raw_max is None and budget_usd > 0 and est > budget_usd * 0.5:
+        est = round(budget_usd * 0.5, 8)
+    return max(est, 0.0)
+
+async def reserve_budget(redis: Redis, agent_id: str, model: str | None, payload: dict[str, Any], settings: Settings, daily_budget_usd: float | None = None) -> float:
+    budget = settings.default_daily_budget_usd if daily_budget_usd is None else daily_budget_usd
+    reserve_usd = estimate_reservation_usd(model, payload, settings, budget)
+    try:
+        async with _RESERVE_LOCK:
+            spent = await get_daily_spend(redis, agent_id)
+            if spent >= budget or round(spent + reserve_usd, 8) > round(budget, 8):
+                raise GatewayError(402, f"Daily budget of ${budget:.2f} exhausted (spent ${spent:.4f}). Resets at 00:00 UTC.", "billing_error", DAILY_BUDGET_EXCEEDED)
+            if reserve_usd > 0:
+                await record_spend(redis, agent_id, reserve_usd)
+            return reserve_usd
+    except GatewayError:
+        raise
+    except REDIS_ERRORS as exc:
+        if settings.redis_fail_open:
+            return 0.0
+        raise GatewayError(503, "FinOps controls are temporarily unavailable", "service_unavailable_error", FINOPS_UNAVAILABLE) from exc
+
+async def settle_reservation(redis: Redis, agent_id: str, reserved_usd: float, actual_cost_usd: float = 0.0) -> None:
+    delta = round(actual_cost_usd - reserved_usd, 8)
+    if delta == 0:
+        return
+    try:
+        tot = await record_spend(redis, agent_id, delta)
+        if tot < 0:
+            await record_spend(redis, agent_id, abs(tot))
+    except REDIS_ERRORS:
+        pass

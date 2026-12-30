@@ -25,7 +25,7 @@ from app.core.errors import (
     UPSTREAM_UNREACHABLE,
     GatewayError,
 )
-from app.core.finops import get_redis, record_usage_cost, run_preflight_checks
+from app.core.finops import calculate_cost_usd, get_redis, reserve_budget, run_preflight_checks, settle_reservation
 from app.core.registry import AgentRegistry, get_registry
 from app.core.trust import (
     authenticate_admin,
@@ -184,6 +184,8 @@ async def chat_completions(
     agent_id = "unknown"  # becomes the claimed ID as soon as it is well-formed
     model: str | None = None
     is_stream = False
+    reserved_usd = 0.0
+    settled = False
 
     async def audit(action: str, reason_code: str, cost_usd: float = 0.0) -> None:
         # Reads agent_id / model at call time, so it records the latest known values.
@@ -222,6 +224,7 @@ async def chat_completions(
             settings,
             daily_budget_usd=agent.daily_budget_usd,
         )
+        reserved_usd = await reserve_budget(redis, agent_id, raw_model, payload, settings, daily_budget_usd=agent.daily_budget_usd)
     except GatewayError as exc:
         _log_request(
             request_id=request_id,
@@ -262,10 +265,16 @@ async def chat_completions(
     try:
         upstream = await client.send(upstream_request, stream=True)
     except httpx.TimeoutException:
+        if reserved_usd > 0 and not settled:
+            await asyncio.shield(settle_reservation(redis, agent_id, reserved_usd, 0.0))
+            settled = True
         _log_request(**log_ctx, status_code=504, error=UPSTREAM_TIMEOUT)
         await audit(ACTION_ALLOWED, UPSTREAM_TIMEOUT.upper())
         raise GatewayError(504, "Upstream request timed out", "upstream_error", UPSTREAM_TIMEOUT)
     except httpx.RequestError as exc:
+        if reserved_usd > 0 and not settled:
+            await asyncio.shield(settle_reservation(redis, agent_id, reserved_usd, 0.0))
+            settled = True
         _log_request(**log_ctx, status_code=502, error=f"{UPSTREAM_UNREACHABLE}: {type(exc).__name__}")
         await audit(ACTION_ALLOWED, UPSTREAM_UNREACHABLE.upper())
         raise GatewayError(
@@ -351,7 +360,9 @@ async def chat_completions(
         usage = _usage_from_body(body)
         cost_usd: float | None = None
         if not is_stream and upstream.status_code < 400 and usage:
-            cost_usd = await record_usage_cost(redis, agent_id, model, usage, settings)
+            cost_usd = calculate_cost_usd(model, max(int(usage.get('prompt_tokens') or 0), 0), max(int(usage.get('completion_tokens') or 0), 0), settings)
+            await settle_reservation(redis, agent_id, reserved_usd, cost_usd)
+            settled = True
 
         _log_request(**log_ctx, status_code=upstream.status_code, usage=usage, cost_usd=cost_usd)
         await audit(
@@ -365,6 +376,8 @@ async def chat_completions(
             headers=_filter_headers(upstream.headers),
         )
     finally:
+        if reserved_usd > 0 and not settled:
+            await asyncio.shield(settle_reservation(redis, agent_id, reserved_usd, 0.0))
         await upstream.aclose()  # connection is released on every path, including errors
 
 
