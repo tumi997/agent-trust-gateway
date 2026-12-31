@@ -222,6 +222,11 @@
     .js .reveal { opacity: 1; transform: none; }
   }
   pre.code { white-space: pre-wrap; word-break: break-word; overflow-x: hidden; }
+
+  .sim-box{margin-top:12px;padding-top:12px;border-top:1px solid rgba(255,255,255,.12)}
+  .sim-title{font-size:12px;opacity:.85;margin-bottom:8px}
+  .sim-row{display:flex;flex-wrap:wrap;gap:8px}
+  .sim-out{margin-top:8px;padding:10px;border-radius:8px;background:rgba(0,0,0,.45);font-size:12px;white-space:pre-wrap}
 </style>
 </head>
 <body data-pilot-email="__PILOT_EMAIL__">
@@ -325,6 +330,15 @@
           <button type="button" class="btn btn-ghost btn-small" id="sandbox-copy">Copy key</button>
         </div>
         <p class="sb-hint" id="sandbox-hint" hidden>Shown once: copy it now. Your snippet below already has it filled in. No SDK installed? Use the curl tab.</p>
+        <div id="live-sim-box" class="sim-box" hidden>
+          <div class="sim-title">Test live gateway enforcement in 1 click (no terminal needed):</div>
+          <div class="sim-row">
+            <button type="button" class="btn btn-ghost btn-small" id="sim-loop">1. Fire Loop Storm (429)</button>
+            <button type="button" class="btn btn-ghost btn-small" id="sim-pii">2. Leak Credit Card (403)</button>
+            <button type="button" class="btn btn-ghost btn-small" id="sim-model">3. Block gpt-4o (403)</button>
+          </div>
+          <pre id="sim-out" class="sim-out" hidden></pre>
+        </div>
       </div>
 
       <div class="codecard reveal" id="code-card">
@@ -543,11 +557,39 @@ client = <span class="cl">TrustedAgentClient</span>(<span class="st">"<span data
   const hoursFrom = (seconds) => { const h = Math.ceil(Number(seconds) / 3600); return isFinite(h) && h > 0 ? h : null; };
 
   // Put the real credentials into every snippet, so what the visitor copies runs as-is.
+  let liveAgentId = '', liveApiKey = '';
   function fillSnippets(agentId, apiKey) {
+    liveAgentId = agentId;
+    liveApiKey = apiKey;
     all('[data-agent-id]').forEach((n) => { n.textContent = agentId; });
     all('[data-agent-key]').forEach((n) => { n.textContent = apiKey; });
     $('code-card').classList.add('live');
+    $('live-sim-box').hidden = false;
   }
+
+  async function runSim(model, content, repeats) {
+    const out = $('sim-out');
+    out.hidden = false;
+    out.textContent = 'Running live request against /v1/chat/completions...';
+    let lastStatus = 0, lastBody = null, ms = 0;
+    for (let i = 0; i < repeats; i++) {
+      const t0 = performance.now();
+      const r = await fetch('/v1/chat/completions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Agent-Id': liveAgentId, 'X-Agent-Key': liveApiKey },
+        body: JSON.stringify({ model, messages: [{ role: 'user', content }] })
+      });
+      ms = Math.round(performance.now() - t0);
+      lastStatus = r.status;
+      try { lastBody = await r.json(); } catch (_) { lastBody = {}; }
+      if (lastStatus >= 400) break;
+    }
+    out.textContent = 'HTTP ' + lastStatus + ' (' + ms + ' ms)\n' + JSON.stringify(lastBody, null, 2);
+  }
+
+  $('sim-loop').addEventListener('click', () => runSim('gpt-4o-mini', 'repeat loop probe ' + Date.now(), 6));
+  $('sim-pii').addEventListener('click', () => runSim('gpt-4o-mini', 'Process card 4532-0151-1283-0366 immediately', 1));
+  $('sim-model').addEventListener('click', () => runSim('gpt-4o', 'Hello from unauthorized model', 1));
 
   sbBtn.addEventListener('click', async () => {
     sbBtn.disabled = true;
