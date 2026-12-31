@@ -293,11 +293,28 @@ async def chat_completions(
 
             async def finalize() -> None:
                 await upstream.aclose()
+                stream_cost = 0.0
+                if not error and usage:
+                    stream_cost = calculate_cost_usd(
+                        model,
+                        max(int(usage.get("prompt_tokens") or 0), 0),
+                        max(int(usage.get("completion_tokens") or 0), 0),
+                        settings,
+                    )
+                if reserved_usd > 0:
+                    await settle_reservation(redis, agent_id, reserved_usd, stream_cost)
                 _log_request(
-                    **log_ctx, status_code=upstream.status_code, usage=usage, error=error
+                    **log_ctx,
+                    status_code=upstream.status_code,
+                    usage=usage,
+                    cost_usd=stream_cost if usage else None,
+                    error=error,
                 )
-                # Streamed responses aren't charged to the daily budget (see README), so cost is 0.
-                await audit(ACTION_ALLOWED, "UPSTREAM_STREAM_ERROR" if error else REASON_OK)
+                await audit(
+                    ACTION_ALLOWED,
+                    "UPSTREAM_STREAM_ERROR" if error else REASON_OK,
+                    stream_cost,
+                )
 
             try:
                 async for chunk in upstream.aiter_raw():

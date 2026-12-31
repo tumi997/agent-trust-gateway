@@ -1,0 +1,11 @@
+name: Keep Render Gateway Warm
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping gateway health endpoint
+        run: curl -fsS "https://agent-trust-gateway.onrender.com/health" || true
