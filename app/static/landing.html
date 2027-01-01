@@ -582,7 +582,7 @@ client = <span class="cl">TrustedAgentClient</span>(<span class="st">"<span data
       ms = Math.round(performance.now() - t0);
       lastStatus = r.status;
       try { lastBody = await r.json(); } catch (_) { lastBody = {}; }
-      if (lastStatus >= 400) break;
+      if (lastStatus === 429 || (repeats === 1 && lastStatus >= 400)) break;
     }
     out.textContent = 'HTTP ' + lastStatus + ' (' + ms + ' ms)\n' + JSON.stringify(lastBody, null, 2);
   }
